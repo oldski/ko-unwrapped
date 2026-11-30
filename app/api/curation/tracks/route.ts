@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth/getSession';
 import { sql, type SQL } from 'drizzle-orm';
-import { splitQueryWords } from '@/lib/curation/search/queryWords';
+import { FOLD_FROM, FOLD_TO, splitQueryWords } from '@/lib/curation/search/queryWords';
 import { BY_PLAYS, BY_RECENT, fetchTrackHits } from '@/lib/curation/search/trackHits';
 
 export const dynamic = 'force-dynamic';
@@ -36,13 +36,15 @@ export async function GET(request: Request) {
 
     // Every part that is present narrows the result: each word has to match
     // the title or one of the artists, and every tag has to be on the track.
+    // Names are folded the same way the patterns were: case and accents off.
+    const folded = (column: SQL) => sql`translate(lower(${column}), ${FOLD_FROM}, ${FOLD_TO})`;
     const conditions: SQL[] = words.map(
       (pattern) => sql`(
-        t.track_name ilike ${pattern}
+        ${folded(sql`t.track_name`)} like ${pattern}
         or exists (
           select 1 from track_artists ta2
           join artists a2 on a2.id = ta2.artist_id
-          where ta2.track_id = t.id and a2.artist_name ilike ${pattern}
+          where ta2.track_id = t.id and ${folded(sql`a2.artist_name`)} like ${pattern}
         )
       )`
     );
