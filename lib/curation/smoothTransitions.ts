@@ -12,7 +12,8 @@ function hasMixData(t: Mixable): boolean {
   return t.bpm != null || t.camelotKey != null;
 }
 
-function cost(from: Mixable, to: Mixable): number {
+/** What one step costs: energy distance, blended with mixability when both sides have mix data. */
+export function transitionCost(from: Mixable, to: Mixable): number {
   const energyDist = Math.abs(to.energy - from.energy);
   if (!hasMixData(from) || !hasMixData(to)) return energyDist;
   const compat = harmonicCompat(
@@ -35,7 +36,7 @@ export function smoothTransitions<T extends Mixable>(items: T[]): T[] {
     let bestIdx = 0;
     let bestCost = Infinity;
     for (let i = 0; i < pool.length; i++) {
-      const c = cost(current, pool[i]);
+      const c = transitionCost(current, pool[i]);
       if (c < bestCost) {
         bestCost = c;
         bestIdx = i;
