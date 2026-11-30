@@ -68,6 +68,9 @@ export default function CurateClient({ displayName }: { displayName: string }) {
             albumImageUrl: null,
             popularity: null,
             plays: 0,
+            bpm: null,
+            camelotKey: null,
+            tags: [],
           }
         );
       }

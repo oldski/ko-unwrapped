@@ -7,6 +7,9 @@ export interface TrackHit {
   albumImageUrl: string | null;
   popularity: number | null;
   plays: number;
+  bpm: number | null;
+  camelotKey: string | null;
+  tags: string[];
 }
 
 export interface SetTrack {
