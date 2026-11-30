@@ -12,6 +12,15 @@ export interface TrackHit {
   tags: string[];
 }
 
+/** A search result that is on Spotify but not in the library yet. */
+export interface SpotifyHit {
+  spotifyTrackId: string;
+  trackName: string;
+  artistNames: string[];
+  durationMs: number;
+  albumImageUrl: string | null;
+}
+
 export interface SetTrack {
   trackId: string;
   spotifyTrackId: string;
