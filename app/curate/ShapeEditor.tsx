@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Filters } from './types';
 import { BUTTON_PRIMARY, FOCUS } from './ui';
 
@@ -62,6 +62,7 @@ function GenreField({
   onChange: (v: string[]) => void;
 }) {
   const [text, setText] = useState('');
+  const inputId = useId();
 
   const commit = (raw: string) => {
     const genre = raw.trim().toLowerCase();
@@ -70,21 +71,24 @@ function GenreField({
   };
 
   return (
-    <label className="block text-xs text-[var(--ink-muted)]">
-      {label}
-      <span className="mt-1 flex min-h-11 flex-wrap items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-raised)] px-2 py-1.5 focus-within:border-[var(--ink-signal)]">
+    // Not one big <label>: a label hands a click anywhere inside it to its
+    // first control, which here would be a chip's remove button.
+    <div className="text-xs text-[var(--ink-muted)]">
+      <label htmlFor={inputId}>{label}</label>
+      <div className="mt-1 flex min-h-12 flex-wrap items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-raised)] px-2 py-1.5 focus-within:border-[var(--ink-signal)]">
         {values.map((g) => (
           <button
             key={g}
             type="button"
             onClick={() => onChange(values.filter((v) => v !== g))}
             aria-label={`Remove ${g}`}
-            className={`${FOCUS} inline-flex min-h-8 items-center gap-1.5 rounded-md bg-[var(--surface-signal)] px-2 text-xs text-[var(--ink-on-signal)]`}
+            className={`${FOCUS} inline-flex min-h-10 items-center gap-1.5 rounded-md bg-[var(--surface-signal)] px-2.5 text-xs text-[var(--ink-on-signal)]`}
           >
             {g} <span aria-hidden>✕</span>
           </button>
         ))}
         <input
+          id={inputId}
           value={text}
           onChange={(e) => {
             const v = e.target.value;
@@ -103,10 +107,10 @@ function GenreField({
           placeholder="Type a genre"
           enterKeyHint="done"
           autoCapitalize="none"
-          className="h-8 min-w-24 flex-1 bg-transparent px-1 text-sm text-[var(--ink-primary)] outline-none placeholder:text-[var(--ink-muted)]"
+          className="h-10 min-w-24 flex-1 bg-transparent px-1 text-sm text-[var(--ink-primary)] outline-none placeholder:text-[var(--ink-muted)]"
         />
-      </span>
-    </label>
+      </div>
+    </div>
   );
 }
 

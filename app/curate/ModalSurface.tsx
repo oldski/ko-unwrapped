@@ -83,7 +83,7 @@ export function SurfaceHeader({ title, onClose }: { title: string; onClose: () =
         type="button"
         onClick={onClose}
         aria-label="Close"
-        className="-mr-2 grid h-10 w-10 place-items-center rounded-lg text-[var(--ink-muted)] outline-none hover:text-[var(--ink-primary)] focus-visible:outline-2 focus-visible:outline-[var(--ink-signal)]"
+        className="-mr-2 grid h-10 w-10 place-items-center rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] focus-visible:outline-2 focus-visible:outline-[var(--ink-signal)]"
       >
         <span aria-hidden>✕</span>
       </button>

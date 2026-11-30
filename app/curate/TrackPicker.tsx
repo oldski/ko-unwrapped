@@ -68,8 +68,10 @@ export default function TrackPicker({
   const [tagOptions, setTagOptions] = useState<TagCount[] | null>(null);
   const [browse, setBrowse] = useState<Browse>('most-played');
 
-  const [libraryHits, setLibraryHits] = useState<TrackHit[]>([]);
-  const [libraryLoading, setLibraryLoading] = useState(true);
+  // Rows are stored with the request they answer. Anything that answers an
+  // older request is never drawn, so a slow or failed search cannot leave the
+  // previous query's rows on screen looking like matches.
+  const [library, setLibrary] = useState<{ url: string; tracks: TrackHit[]; failed: boolean } | null>(null);
   const [spotify, setSpotify] = useState<SpotifyState>({ status: 'idle' });
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -85,25 +87,25 @@ export default function TrackPicker({
    * is only applied if its run is still the current one. A slow answer to an
    * old query can therefore never overwrite a newer one.
    */
+  const libraryUrl = searching
+    ? `/api/curation/tracks?${new URLSearchParams({
+        ...(query ? { q: query } : {}),
+        ...(vibeKey ? { tags: vibeKey } : {}),
+      })}`
+    : `/api/curation/tracks?shelf=${browse}`;
+  const wantsLibrary = searching || browse !== 'sessions';
+
   useEffect(() => {
-    if (!searching && browse === 'sessions') return;
+    if (!wantsLibrary) return;
     const controller = new AbortController();
-    setLibraryLoading(true);
-    const url = searching
-      ? `/api/curation/tracks?${new URLSearchParams({
-          ...(query ? { q: query } : {}),
-          ...(vibeKey ? { tags: vibeKey } : {}),
-        })}`
-      : `/api/curation/tracks?shelf=${browse}`;
     const timer = setTimeout(
       async () => {
         try {
-          const data = await getJson(url, controller.signal);
+          const data = await getJson(libraryUrl, controller.signal);
           if (controller.signal.aborted || !data) return;
-          setLibraryHits(data.success ? data.tracks : []);
-          setLibraryLoading(false);
+          setLibrary({ url: libraryUrl, tracks: data.success ? data.tracks : [], failed: !data.success });
         } catch {
-          if (!controller.signal.aborted) setLibraryLoading(false);
+          if (!controller.signal.aborted) setLibrary({ url: libraryUrl, tracks: [], failed: true });
         }
       },
       searching ? 250 : 0
@@ -112,7 +114,12 @@ export default function TrackPicker({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [searching, query, vibeKey, browse]);
+  }, [wantsLibrary, searching, libraryUrl]);
+
+  const current = library?.url === libraryUrl ? library : null;
+  const libraryLoading = current === null;
+  const libraryFailed = current?.failed ?? false;
+  const libraryHits = current?.tracks ?? [];
 
   /*
    * Spotify rows load on their own clock so the library never waits on them.
@@ -301,8 +308,11 @@ export default function TrackPicker({
           <SessionsTab onSeedFromSession={state.addSeedsByIds} />
         ) : !searching ? (
           <>
-            {libraryLoading && libraryHits.length === 0 && (
-              <p className="text-sm text-[var(--ink-muted)]">Loading…</p>
+            {libraryLoading && <p className="text-sm text-[var(--ink-muted)]">Loading…</p>}
+            {libraryFailed && (
+              <p className="text-sm text-[var(--ink-muted)]">
+                Your library didn&apos;t load. Check the connection and try again.
+              </p>
             )}
             <ul>{libraryHits.map(libraryRow)}</ul>
           </>
@@ -314,6 +324,10 @@ export default function TrackPicker({
             />
             {libraryLoading && libraryRows.length === 0 ? (
               <p className="text-sm text-[var(--ink-muted)]">Searching…</p>
+            ) : libraryFailed && libraryRows.length === 0 ? (
+              <p className="text-sm text-[var(--ink-muted)]">
+                Library search didn&apos;t respond. Try again.
+              </p>
             ) : libraryRows.length === 0 ? (
               <p className="text-sm text-[var(--ink-muted)]">Nothing in your library matches.</p>
             ) : (

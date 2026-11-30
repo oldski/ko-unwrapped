@@ -50,11 +50,17 @@ export function rateJoin(a: MixInfo, b: MixInfo): JoinResult {
   return { rating, keyRelation, bpmDelta };
 }
 
-/** "tempo +1.7%", or "same tempo" when the change rounds to nothing. */
+/*
+ * "tempo +1.7%", or "same tempo" when the change rounds to nothing. A change
+ * big enough to cost the rating says so in words: colour alone must never be
+ * what separates a clean line from a rough one.
+ */
 function formatTempo(bpmDelta: number): string {
   const rounded = Number(bpmDelta.toFixed(1));
   if (rounded === 0) return 'same tempo';
-  return `tempo ${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(1)}%`;
+  const change = `tempo ${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(1)}%`;
+  const rating = tempoRating(bpmDelta);
+  return rating === 'lift' ? `${change}, a stretch` : rating === 'clash' ? `${change}, too big a jump` : change;
 }
 
 type Named = MixInfo & { trackName: string };

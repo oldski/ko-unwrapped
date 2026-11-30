@@ -149,6 +149,13 @@ export function useCurateState(): CurateState {
     setSeeds((prev) => (prev.some((s) => s.trackId === t.trackId) ? prev : [...prev, t]));
   }, []);
 
+  /*
+   * Bumped by "Start over". A build or an import that began before it and
+   * answers after it is ignored: once the page has been cleared, nothing
+   * from the old session may land on it.
+   */
+  const generation = useRef(0);
+
   // Read synchronously by addSpotifySeed, so two taps in the same frame
   // cannot both pass the "already picked" check.
   const inFlight = useRef<Set<string>>(new Set());
@@ -159,6 +166,7 @@ export function useCurateState(): CurateState {
     const key = spotifyKey(h.spotifyTrackId);
     if (inFlight.current.has(h.spotifyTrackId) || seedKeysRef.current.has(key)) return;
     inFlight.current.add(h.spotifyTrackId);
+    const startedIn = generation.current;
 
     setFailedImports((prev) => {
       if (!prev.has(h.spotifyTrackId)) return prev;
@@ -193,6 +201,7 @@ export function useCurateState(): CurateState {
       if (res.status === 401) return toLogin();
       const data = await res.json();
       if (!data.success) throw new Error(data.error ?? 'import failed');
+      if (generation.current !== startedIn) return;
       const track = data.track as TrackHit;
       setSeeds((prev) =>
         prev.some((s) => s.trackId === track.trackId)
@@ -200,6 +209,7 @@ export function useCurateState(): CurateState {
           : prev.map((s) => (s.trackId === key ? track : s))
       );
     } catch {
+      if (generation.current !== startedIn) return;
       setSeeds((prev) => prev.filter((s) => s.trackId !== key));
       setFailedImports((prev) => new Set(prev).add(h.spotifyTrackId));
     } finally {
@@ -248,12 +258,16 @@ export function useCurateState(): CurateState {
   const build = useCallback(async () => {
     const ready = seeds.filter((s) => !s.pending);
     if (ready.length === 0 || seeds.some((s) => s.pending) || generating) return;
+    const startedIn = generation.current;
+    const stale = () => generation.current !== startedIn;
     setGenerating(true);
     setError(null);
     setFallbackNotice(null);
     setProgressStage('Finding candidates…');
     const stages = ['Discovering new music…', 'Sequencing the set…'];
-    const timers = stages.map((s, i) => setTimeout(() => setProgressStage(s), 4000 * (i + 1)));
+    const timers = stages.map((s, i) =>
+      setTimeout(() => !stale() && setProgressStage(s), 4000 * (i + 1))
+    );
     try {
       const res = await fetch('/api/curation/agent/generate', {
         method: 'POST',
@@ -273,6 +287,7 @@ export function useCurateState(): CurateState {
       });
       if (res.status === 401) return toLogin();
       const data = await res.json();
+      if (stale()) return;
       if (!data.success) throw new Error(data.error ?? 'The set could not be built. Try again.');
       const withEnergy = (t: Omit<SetTrack, 'energy'>): SetTrack => ({
         ...t,
@@ -299,11 +314,13 @@ export function useCurateState(): CurateState {
         setFallbackNotice('The set director was unavailable, so this set was sequenced the classic way.');
       }
     } catch (e: any) {
-      setError(e.message);
+      if (!stale()) setError(e.message);
     } finally {
       timers.forEach(clearTimeout);
-      setProgressStage(null);
-      setGenerating(false);
+      if (!stale()) {
+        setProgressStage(null);
+        setGenerating(false);
+      }
     }
   }, [seeds, filters, excluded, preset, generating]);
 
@@ -384,7 +401,10 @@ export function useCurateState(): CurateState {
   }, [canSmooth, set, smoothed, edited, changeSet]);
 
   const startOver = useCallback(() => {
-    setSeeds((prev) => prev.filter((s) => s.pending));
+    generation.current += 1;
+    setSeeds([]);
+    setGenerating(false);
+    setProgressStage(null);
     setFailedImports(new Set());
     setFilters(DEFAULT_FILTERS);
     setPreset('balanced');

@@ -1,8 +1,10 @@
 // Class strings shared by the curate components, so a chip or a focus ring
 // is the same thing wherever it appears.
 
+// No `outline-none` here: in Tailwind 4 it also switches the outline *style*
+// off, and `focus-visible:outline-2` then draws nothing.
 export const FOCUS =
-  'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ink-signal)]';
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ink-signal)]';
 
 export const chip = (on: boolean) =>
   `${FOCUS} inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs transition-colors ${

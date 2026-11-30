@@ -37,7 +37,7 @@ describe('joinLabel', () => {
     expect(label(m(118, '8A'), m(118.5, '8A'))).toBe('Same key, tempo +0.4%');
     expect(label(m(118, '8A'), m(120, '9A'))).toBe('8A to 9A, tempo +1.7%');
     expect(label(m(131, '3B'), m(132, '3A'))).toBe('3B to 3A, a lift in energy, tempo +0.8%');
-    expect(label(m(120, '9A'), m(131, '3B'))).toBe('9A to 3B clashes, tempo +9.2%');
+    expect(label(m(120, '9A'), m(131, '3B'))).toBe('9A to 3B clashes, tempo +9.2%, too big a jump');
     expect(label(m(120, null), m(117, null))).toBe('Tempo -2.5%');
     expect(label(m(null, '8A'), m(null, '9A'))).toBe('8A to 9A');
   });
@@ -45,6 +45,14 @@ describe('joinLabel', () => {
     expect(label(m(122, '5A'), m(122, '6A'))).toBe('5A to 6A, same tempo');
     expect(label(m(122, null), m(122.02, null))).toBe('Same tempo');
     expect(label(m(70, '8A'), m(140, '8A'))).toBe('Same key, same tempo');
+  });
+  it('says in words when the tempo change is what makes it a lift or a clash', () => {
+    expect(label(m(100, '8A'), m(104.5, '8A'))).toBe('Same key, tempo +4.5%, a stretch');
+    expect(label(m(100, '8A'), m(109, '9A'))).toBe('8A to 9A, tempo +9.0%, too big a jump');
+    expect(label(m(120, null), m(125, null))).toBe('Tempo +4.2%, a stretch');
+    expect(label(m(100, null), m(90, null))).toBe('Tempo -10.0%, too big a jump');
+    // 3.04% is over the line even though it prints as 3.0
+    expect(label(m(100, '8A'), m(103.04, '8A'))).toBe('Same key, tempo +3.0%, a stretch');
   });
   it('names the track with no data', () => {
     expect(label(m(120, '8A', 'Baby'), m(null, null, 'Sunset Lover'))).toBe('No tempo or key for Sunset Lover');
