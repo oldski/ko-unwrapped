@@ -1,11 +1,8 @@
 'use client';
 
-import { useCallback, useState } from 'react';
-import { energyFromTags } from '@/lib/curation/energy';
-import { smoothTransitions } from '@/lib/curation/smoothTransitions';
+import { useState } from 'react';
 import { titleFromTags } from '@/lib/curation/setTitle';
-import type { Filters, Preset, SetTrack, TrackHit, Transition } from './types';
-import { DEFAULT_FILTERS } from './types';
+import { useCurateState } from './useCurateState';
 import SeedTray from './SeedTray';
 import SearchTab from './SearchTab';
 import VibesTab from './VibesTab';
@@ -18,174 +15,11 @@ import SectionRule from '@/components/Interface/SectionRule';
 type Tab = 'search' | 'vibes' | 'sessions' | 'shape';
 
 export default function CurateClient({ displayName }: { displayName: string }) {
+  const state = useCurateState();
+  const { seeds, set, alternates, filters, preset, generating, error, fallbackNotice, narrative, title, notes } = state;
   const [tab, setTab] = useState<Tab>('search');
-  const [seeds, setSeeds] = useState<TrackHit[]>([]);
-  const [set, setSet] = useState<SetTrack[]>([]);
-  const [alternates, setAlternates] = useState<SetTrack[]>([]);
-  const [excluded, setExcluded] = useState<string[]>([]);
-  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
-  const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [preset, setPreset] = useState<Preset>('balanced');
-  const [transitions, setTransitions] = useState<Transition[]>([]);
-  const [narrative, setNarrative] = useState('');
-  const [title, setTitle] = useState('');
-  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
-  const [progressStage, setProgressStage] = useState<string | null>(null);
-  // On by default: see the note in generate.
-  const [smoothed, setSmoothed] = useState(true);
-  const [baseOrder, setBaseOrder] = useState<SetTrack[]>([]);
-
-  const addSeed = useCallback((t: TrackHit) => {
-    setSeeds((prev) => (prev.some((s) => s.trackId === t.trackId) ? prev : [...prev, t]));
-  }, []);
-
-  const removeSeed = useCallback((trackId: string) => {
-    setSeeds((prev) => prev.filter((s) => s.trackId !== trackId));
-  }, []);
-
-  const seedFromSession = useCallback(async (trackIds: string[]) => {
-    // Sessions give us ids+names only; fetch full TrackHit rows via the shelf
-    // endpoint would over-fetch, so hydrate from the tracks we already have or
-    // fall back to a minimal hit.
-    const res = await fetch(`/api/curation/tracks?shelf=most-played`);
-    const data = await res.json();
-    const byId = new Map<string, TrackHit>(
-      (data.success ? (data.tracks as TrackHit[]) : []).map((t) => [t.trackId, t])
-    );
-    setSeeds((prev) => {
-      const next = [...prev];
-      for (const id of trackIds) {
-        if (next.some((s) => s.trackId === id)) continue;
-        const hit = byId.get(id);
-        next.push(
-          hit ?? {
-            trackId: id,
-            spotifyTrackId: '',
-            trackName: 'From session',
-            artistNames: [],
-            durationMs: 0,
-            albumImageUrl: null,
-            popularity: null,
-            plays: 0,
-            bpm: null,
-            camelotKey: null,
-            tags: [],
-          }
-        );
-      }
-      return next;
-    });
-  }, []);
-
-  const generate = useCallback(async () => {
-    if (seeds.length === 0) return;
-    setGenerating(true);
-    setError(null);
-    setFallbackNotice(null);
-    setProgressStage('finding candidates…');
-    const stages = ['discovering new music…', 'sequencing the set…'];
-    const timers = stages.map((s, i) => setTimeout(() => setProgressStage(s), 4000 * (i + 1)));
-    try {
-      const res = await fetch('/api/curation/agent/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          seedTrackIds: seeds.map((s) => s.trackId),
-          preset,
-          durationTargetMs: [
-            filters.durationMinMinutes * 60_000,
-            filters.durationMaxMinutes * 60_000,
-          ],
-          popularityRange: [filters.popularityMin, filters.popularityMax],
-          ...(filters.genreAllow.length ? { genreAllow: filters.genreAllow } : {}),
-          ...(filters.genreDeny.length ? { genreDeny: filters.genreDeny } : {}),
-          excludeTrackIds: excluded,
-        }),
-      });
-      if (res.status === 401) {
-        window.location.href = '/api/auth/login';
-        return;
-      }
-      const data = await res.json();
-      if (!data.success) throw new Error(data.error ?? 'Generation failed');
-      const withEnergy = (t: Omit<SetTrack, 'energy'>): SetTrack => ({
-        ...t,
-        energy: energyFromTags(t.tags),
-      });
-      const sequenced = data.tracks.map(withEnergy);
-      /*
-       * Smoothed is the default, not an option you have to find.
-       *
-       * This is a mixing tool: the order that mixes is the answer, and the
-       * order the generator happens to return is the working. Keeping the raw
-       * order in baseOrder means the toggle still shows you what changed.
-       */
-      setBaseOrder(sequenced);
-      setSet(smoothTransitions(sequenced));
-      setSmoothed(true);
-      setAlternates((data.alternates ?? []).map(withEnergy));
-      setTransitions(data.transitions ?? []);
-      setNarrative(data.narrative ?? '');
-      setTitle(data.title ?? '');
-      if (data.mode === 'fallback') {
-        setFallbackNotice('The set director was unavailable, so this set was sequenced the classic way.');
-      }
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      timers.forEach(clearTimeout);
-      setProgressStage(null);
-      setGenerating(false);
-    }
-  }, [seeds, filters, excluded, preset]);
-
-  const toggleSmoothed = useCallback(() => {
-    setSmoothed((prev) => {
-      const next = !prev;
-      if (next) {
-        setBaseOrder(set);
-        setSet(smoothTransitions(set));
-      } else {
-        // baseOrder is kept in sync with any swaps made while smoothed was on
-        // (see swapInSet, which mirrors each swap into baseOrder), so this
-        // filter never drops a track that was swapped in during smoothing.
-        setSet(baseOrder.filter((t) => set.some((s) => s.trackId === t.trackId)));
-      }
-      return next;
-    });
-  }, [set, baseOrder]);
-
-  const reorder = useCallback((from: number, to: number) => {
-    setSet((prev) => {
-      const next = [...prev];
-      const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
-      return next;
-    });
-  }, []);
-
-  const removeFromSet = useCallback((index: number) => {
-    setSet((prev) => {
-      const removed = prev[index];
-      setExcluded((ex) => [...ex, removed.trackId]);
-      return prev.filter((_, i) => i !== index);
-    });
-  }, []);
-
-  const swapInSet = useCallback(
-    (index: number, replacement: SetTrack) => {
-      const outgoing = set[index];
-      if (!outgoing) return;
-      setBaseOrder((base) =>
-        base.map((t) => (t.trackId === outgoing.trackId ? replacement : t))
-      );
-      setSet((prev) => prev.map((t, i) => (i === index ? replacement : t)));
-    },
-    [set]
-  );
-
   const [pushOpen, setPushOpen] = useState(false);
+  const seedIds = state.seedKeys;
 
   const sourceTabs: { id: Tab; label: string; hint: string }[] = [
     { id: 'search', label: 'Search', hint: 'your whole library' },
@@ -226,14 +60,12 @@ export default function CurateClient({ displayName }: { displayName: string }) {
             <SetTimeline
               set={set}
               alternates={alternates}
-              smoothed={smoothed}
-              onToggleSmoothed={toggleSmoothed}
-              onReorder={reorder}
-              onRemove={removeFromSet}
-              onSwap={swapInSet}
+              onReorder={state.move}
+              onRemove={state.remove}
+              onSwap={state.replace}
               onPush={() => setPushOpen(true)}
               pushDisabled={set.length === 0}
-              transitions={transitions}
+              notes={notes}
               narrative={narrative}
             />
 
@@ -245,12 +77,12 @@ export default function CurateClient({ displayName }: { displayName: string }) {
               <SectionRule label="Seeds" note="what the set is built around" />
               <SeedTray
                 seeds={seeds}
-                onRemove={removeSeed}
-                onGenerate={generate}
+                onRemove={state.removeSeed}
+                onGenerate={state.build}
                 generating={generating}
                 preset={preset}
-                onPresetChange={setPreset}
-                progressLabel={progressStage}
+                onPresetChange={state.setPreset}
+                progressLabel={state.progressStage}
               />
             </div>
 
@@ -258,7 +90,7 @@ export default function CurateClient({ displayName }: { displayName: string }) {
               <div className="mt-4 flex items-start gap-3 rounded-lg border border-[var(--line)] bg-[var(--surface-raised)] px-3 py-2 text-xs text-[var(--ink-muted)]">
                 <span className="flex-1">{fallbackNotice}</span>
                 <button
-                  onClick={() => setFallbackNotice(null)}
+                  onClick={state.dismissFallbackNotice}
                   className="shrink-0 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                   aria-label="Dismiss"
                 >
@@ -297,13 +129,13 @@ export default function CurateClient({ displayName }: { displayName: string }) {
 
             <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] p-4">
               {tab === 'search' && (
-                <SearchTab onAddSeed={addSeed} seedIds={new Set(seeds.map((s) => s.trackId))} />
+                <SearchTab onAddSeed={state.addSeed} seedIds={seedIds} />
               )}
               {tab === 'vibes' && (
-                <VibesTab onAddSeed={addSeed} seedIds={new Set(seeds.map((s) => s.trackId))} />
+                <VibesTab onAddSeed={state.addSeed} seedIds={seedIds} />
               )}
-              {tab === 'sessions' && <SessionsTab onSeedFromSession={seedFromSession} />}
-              {tab === 'shape' && <ShapeTab filters={filters} onChange={setFilters} />}
+              {tab === 'sessions' && <SessionsTab onSeedFromSession={state.addSeedsByIds} />}
+              {tab === 'shape' && <ShapeTab filters={filters} onChange={state.setFilters} />}
             </div>
           </div>
         </div>

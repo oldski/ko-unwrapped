@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { harmonicCompat } from '@/lib/curation/mix/compat';
 import { useSequentialRamp } from '@/hooks/useChartPalette';
-import type { SetTrack, Transition } from './types';
+import { pairKey } from '@/lib/curation/set/transitionNotes';
+import type { SetTrack } from './types';
 
 function fmtDuration(ms: number): string {
   const m = Math.floor(ms / 60000);
@@ -13,26 +14,22 @@ function fmtDuration(ms: number): string {
 export default function SetTimeline({
   set,
   alternates,
-  smoothed,
-  onToggleSmoothed,
   onReorder,
   onRemove,
   onSwap,
   onPush,
   pushDisabled,
-  transitions,
+  notes,
   narrative,
 }: {
   set: SetTrack[];
   alternates: SetTrack[];
-  smoothed: boolean;
-  onToggleSmoothed: () => void;
   onReorder: (from: number, to: number) => void;
   onRemove: (index: number) => void;
   onSwap: (index: number, replacement: SetTrack) => void;
   onPush: () => void;
   pushDisabled: boolean;
-  transitions: Transition[];
+  notes: Record<string, string>;
   narrative: string;
 }) {
   const [openSlot, setOpenSlot] = useState<number | null>(null);
@@ -62,13 +59,6 @@ export default function SetTimeline({
             over {set.length} tracks
           </span>
         </p>
-        <label
-          className="flex items-center gap-2 text-xs text-[var(--ink-muted)] cursor-pointer select-none"
-          title="Uncheck to see the order the generator returned"
-        >
-          <input type="checkbox" checked={smoothed} onChange={onToggleSmoothed} />
-          Ordered for smooth mixing
-        </label>
         <button
           onClick={onPush}
           disabled={pushDisabled}
@@ -173,9 +163,10 @@ export default function SetTimeline({
             {set[openSlot].placementNote || set[openSlot].reasons.join('; ') || 'Picked for sitting close to your seeds.'}
           </p>
           {(() => {
-            const t = transitions.find((tr) => tr.fromIndex === openSlot - 1);
             const prev = openSlot > 0 ? set[openSlot - 1] : null;
             const cur = set[openSlot];
+            const note = prev ? notes[pairKey(prev.trackId, cur.trackId)] : undefined;
+            const t = note ? { note } : null;
             const compat =
               prev && (prev.bpm != null || prev.camelotKey) && (cur.bpm != null || cur.camelotKey)
                 ? harmonicCompat(
