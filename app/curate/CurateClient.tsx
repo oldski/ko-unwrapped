@@ -8,7 +8,7 @@ import { useIsDesktop } from './useIsDesktop';
 import BuildControls, { BuildButton } from './BuildControls';
 import ModalSurface, { SurfaceHeader } from './ModalSurface';
 import PushDialog from './PushDialog';
-import SetTimeline from './SetTimeline';
+import SetView from './SetView';
 import ShapeLine from './ShapeLine';
 import TrackPicker from './TrackPicker';
 import { BUTTON_PRIMARY, BUTTON_QUIET, FOCUS } from './ui';
@@ -27,17 +27,7 @@ export default function CurateClient({ displayName }: { displayName: string }) {
   const setSection = (
     <section key="set" className="min-w-0">
       <SectionRule label="The set" note={hasSet ? state.title || `${set.length} tracks` : 'nothing yet'} />
-      <SetTimeline
-        set={set}
-        alternates={state.alternates}
-        onReorder={state.move}
-        onRemove={state.remove}
-        onSwap={state.replace}
-        onPush={() => setPushOpen(true)}
-        pushDisabled={!hasSet}
-        notes={state.notes}
-        narrative={state.narrative}
-      />
+      <SetView state={state} onPush={() => setPushOpen(true)} />
       {state.error && (
         <p role="alert" className="mt-3 text-sm text-rose-300">
           {state.error}
@@ -107,9 +97,10 @@ export default function CurateClient({ displayName }: { displayName: string }) {
               {controlsSection}
             </div>
             <div className="col-span-5 min-w-0">
-              <div className="sticky top-6">
+              {/* Clear of the fixed navigation in the top corner. */}
+              <div className="sticky top-20">
                 <SectionRule label="Add tracks" />
-                <div className="flex h-[calc(100vh-8rem)] max-h-[52rem] flex-col rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] p-4">
+                <div className="flex h-[calc(100vh-9.5rem)] max-h-[52rem] min-h-80 flex-col rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] p-4">
                   <TrackPicker state={state} />
                 </div>
               </div>

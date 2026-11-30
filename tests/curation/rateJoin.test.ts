@@ -41,6 +41,11 @@ describe('joinLabel', () => {
     expect(label(m(120, null), m(117, null))).toBe('Tempo -2.5%');
     expect(label(m(null, '8A'), m(null, '9A'))).toBe('8A to 9A');
   });
+  it('says "same tempo" in place of a zero change', () => {
+    expect(label(m(122, '5A'), m(122, '6A'))).toBe('5A to 6A, same tempo');
+    expect(label(m(122, null), m(122.02, null))).toBe('Same tempo');
+    expect(label(m(70, '8A'), m(140, '8A'))).toBe('Same key, same tempo');
+  });
   it('names the track with no data', () => {
     expect(label(m(120, '8A', 'Baby'), m(null, null, 'Sunset Lover'))).toBe('No tempo or key for Sunset Lover');
     expect(label(m(null, null, 'Baby'), m(120, '8A', 'Kerala'))).toBe('No tempo or key for Baby');

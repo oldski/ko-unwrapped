@@ -50,9 +50,11 @@ export function rateJoin(a: MixInfo, b: MixInfo): JoinResult {
   return { rating, keyRelation, bpmDelta };
 }
 
+/** "tempo +1.7%", or "same tempo" when the change rounds to nothing. */
 function formatTempo(bpmDelta: number): string {
   const rounded = Number(bpmDelta.toFixed(1));
-  return `${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(1)}%`;
+  if (rounded === 0) return 'same tempo';
+  return `tempo ${rounded < 0 ? '-' : '+'}${Math.abs(rounded).toFixed(1)}%`;
 }
 
 type Named = MixInfo & { trackName: string };
@@ -80,7 +82,7 @@ export function joinLabel(a: Named, b: Named, r: JoinResult): string {
 
   if (r.bpmDelta === null) return keyPart!;
   const tempo = formatTempo(r.bpmDelta);
-  return keyPart ? `${keyPart}, tempo ${tempo}` : `Tempo ${tempo}`;
+  return keyPart ? `${keyPart}, ${tempo}` : tempo.charAt(0).toUpperCase() + tempo.slice(1);
 }
 
 const VERDICT_ORDER: [JoinRating, string][] = [
