@@ -12,6 +12,11 @@ export interface TrackHit {
   tags: string[];
 }
 
+/** A picked track. `pending` while a Spotify pick is still being imported. */
+export interface Seed extends TrackHit {
+  pending?: boolean;
+}
+
 /** A search result that is on Spotify but not in the library yet. */
 export interface SpotifyHit {
   spotifyTrackId: string;
