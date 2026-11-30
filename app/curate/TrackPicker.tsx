@@ -73,9 +73,6 @@ export default function TrackPicker({
   const [spotify, setSpotify] = useState<SpotifyState>({ status: 'idle' });
 
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (autoFocus) inputRef.current?.focus();
-  }, [autoFocus]);
 
   const query = q.trim();
   const vibeKey = vibes.join(',');
@@ -212,6 +209,7 @@ export default function TrackPicker({
           <input
             ref={inputRef}
             type="search"
+            data-autofocus={autoFocus || undefined}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search tracks and artists"
