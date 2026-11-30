@@ -162,7 +162,7 @@ export default function CurateClient({ displayName }: { displayName: string }) {
                 onClick={() => state.removeSeed(s.trackId)}
                 disabled={s.pending}
                 aria-label={s.pending ? `Analysing ${s.trackName}` : `Remove ${s.trackName}`}
-                className={`${FOCUS} grid h-10 w-9 shrink-0 place-items-center rounded disabled:opacity-50`}
+                className={`${FOCUS} grid h-10 w-10 shrink-0 place-items-center rounded disabled:opacity-50`}
               >
                 {s.albumImageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
