@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { TrackHit } from './types';
+import { BUTTON_QUIET } from './ui';
 
 interface SessionSummary {
   id: string;
@@ -14,37 +14,45 @@ interface SessionSummary {
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/** Past listening sessions: stretches of plays that hung together. */
 export default function SessionsTab({
   onSeedFromSession,
 }: {
   onSeedFromSession: (trackIds: string[]) => void;
 }) {
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
 
   useEffect(() => {
     fetch('/api/curation/sessions')
       .then((r) => r.json())
-      .then((d) => d.success && setSessions(d.sessions));
+      .then((d) => setSessions(d.success ? d.sessions : []))
+      .catch(() => setSessions([]));
   }, []);
 
+  if (sessions === null) return <p className="text-sm text-[var(--ink-muted)]">Loading…</p>;
+  if (sessions.length === 0) {
+    return <p className="text-sm text-[var(--ink-muted)]">No listening sessions found yet.</p>;
+  }
+
   return (
-    <ul className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-72 overflow-y-auto">
+    <ul className="grid grid-cols-1 gap-2">
       {sessions.map((s) => {
         const date = new Date(s.startedAt);
         return (
-          <li key={s.id} className="rounded-xl border border-[var(--line)] bg-[var(--surface-raised)] p-3 transition-colors hover:border-[var(--ink-muted)]">
-            <div className="flex items-baseline justify-between mb-1">
-              <span className="text-sm font-semibold">
+          <li key={s.id} className="rounded-lg border border-[var(--line)] p-3">
+            <div className="mb-1 flex items-baseline justify-between gap-3">
+              <span className="text-sm">
                 {DAYS[s.dayOfWeek]} {date.toLocaleDateString()} at {s.hourOfDay}:00
               </span>
-              <span className="text-xs text-[var(--ink-muted)]">{s.trackCount} tracks</span>
+              <span className="shrink-0 text-xs text-[var(--ink-muted)]">{s.trackCount} tracks</span>
             </div>
-            <p className="text-xs text-[var(--ink-muted)] truncate mb-2">
+            <p className="mb-2 truncate text-xs text-[var(--ink-muted)]">
               {s.sampleTracks.map((t) => t.trackName).join(', ')}
             </p>
             <button
+              type="button"
               onClick={() => onSeedFromSession(s.sampleTracks.map((t) => t.trackId))}
-              className="rounded-lg px-3 py-1 text-xs bg-[var(--surface-raised)] text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
+              className={BUTTON_QUIET}
             >
               Use as seeds
             </button>

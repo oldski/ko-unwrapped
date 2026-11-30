@@ -4,29 +4,18 @@ import { useState } from 'react';
 import { titleFromTags } from '@/lib/curation/setTitle';
 import { useCurateState } from './useCurateState';
 import SeedTray from './SeedTray';
-import SearchTab from './SearchTab';
-import VibesTab from './VibesTab';
-import SessionsTab from './SessionsTab';
+import TrackPicker from './TrackPicker';
 import ShapeTab from './ShapeTab';
 import SetTimeline from './SetTimeline';
 import PushDialog from './PushDialog';
 import SectionRule from '@/components/Interface/SectionRule';
 
-type Tab = 'search' | 'vibes' | 'sessions' | 'shape';
 
 export default function CurateClient({ displayName }: { displayName: string }) {
   const state = useCurateState();
   const { seeds, set, alternates, filters, preset, generating, error, fallbackNotice, narrative, title, notes } = state;
-  const [tab, setTab] = useState<Tab>('search');
+  const [shapeOpen, setShapeOpen] = useState(false);
   const [pushOpen, setPushOpen] = useState(false);
-  const seedIds = state.seedKeys;
-
-  const sourceTabs: { id: Tab; label: string; hint: string }[] = [
-    { id: 'search', label: 'Search', hint: 'your whole library' },
-    { id: 'vibes', label: 'Vibes', hint: 'by mood and tag' },
-    { id: 'sessions', label: 'Sessions', hint: 'listens that hung together' },
-    { id: 'shape', label: 'Shape', hint: 'tempo, key, era' },
-  ];
 
   return (
     <div className="min-h-screen p-6 md:p-8 text-[var(--ink-primary)]">
@@ -104,39 +93,23 @@ export default function CurateClient({ displayName }: { displayName: string }) {
           <div className="lg:col-span-5 min-w-0">
             <SectionRule label="Add tracks" />
 
-            {/*
-              A plain row of choices rather than the browser-tab strip this had.
-              The strip implied the panel below was a different document each
-              time; it is one panel with four ways of filling it.
-            */}
-            <div className="flex flex-wrap gap-1.5 mb-4">
-              {sourceTabs.map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setTab(t.id)}
-                  aria-pressed={tab === t.id}
-                  title={t.hint}
-                  className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
-                    tab === t.id
-                      ? 'bg-[var(--surface-signal)] text-[var(--ink-on-signal)]'
-                      : 'bg-[var(--surface-panel)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-raised)]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+            <div className="flex max-h-[75vh] flex-col rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] p-4">
+              <TrackPicker state={state} />
             </div>
 
-            <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] p-4">
-              {tab === 'search' && (
-                <SearchTab onAddSeed={state.addSeed} seedIds={seedIds} />
-              )}
-              {tab === 'vibes' && (
-                <VibesTab onAddSeed={state.addSeed} seedIds={seedIds} />
-              )}
-              {tab === 'sessions' && <SessionsTab onSeedFromSession={state.addSeedsByIds} />}
-              {tab === 'shape' && <ShapeTab filters={filters} onChange={state.setFilters} />}
-            </div>
+            {/* Temporary home for shape until it gets its own line. */}
+            <button
+              type="button"
+              onClick={() => setShapeOpen((o) => !o)}
+              className="mt-4 text-sm text-[var(--ink-signal)]"
+            >
+              Shape
+            </button>
+            {shapeOpen && (
+              <div className="mt-2 rounded-xl border border-[var(--line)] bg-[var(--surface-panel)] p-4">
+                <ShapeTab filters={filters} onChange={state.setFilters} />
+              </div>
+            )}
           </div>
         </div>
 
