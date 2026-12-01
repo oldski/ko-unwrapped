@@ -31,3 +31,11 @@ export function toCamelot(rawKey: string): string | null {
   const num = minor ? MINOR_NUM[pitch] : MAJOR_NUM[pitch];
   return `${num}${minor ? 'A' : 'B'}`;
 }
+
+/** Pitch class (0 = C … 11 = B) and mode (1 major, 0 minor) -> Camelot code. */
+export function camelotFromPitch(key: number, mode: number): string | null {
+  if (!Number.isInteger(key) || key < 0 || key > 11) return null;
+  if (mode === 1) return `${MAJOR_NUM[key]}B`;
+  if (mode === 0) return `${MINOR_NUM[key]}A`;
+  return null;
+}

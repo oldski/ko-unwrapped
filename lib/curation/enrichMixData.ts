@@ -2,6 +2,7 @@ import { db } from '@/db';
 import { tracks, artists, trackArtists } from '@/db/schema';
 import { eq, isNull, inArray, asc } from 'drizzle-orm';
 import { lookupMix, RateLimitError, PermanentLookupError, type MixLookup } from './mix/sources';
+import { fillBlanksSet } from './mix/mixWrite';
 
 const THROTTLE_MS = 700;
 
@@ -73,14 +74,11 @@ export async function enrichMixData(limit: number): Promise<EnrichMixResult> {
     const trackArtistNames = artistsByTrack.get(row.id) ?? [];
     try {
       const mix = await tryArtistsForTrack(trackArtistNames, row.trackName);
+      // Fill blanks only, enforced by the database: a value stored by any
+      // source, even one written while this lookup was running, stays.
       await db
         .update(tracks)
-        .set({
-          bpm: mix.bpm,
-          camelotKey: mix.camelotKey,
-          mixSource: mix.source,
-          mixCheckedAt: new Date(),
-        })
+        .set(fillBlanksSet(mix, mix.source ?? '', 'always')!)
         .where(eq(tracks.id, row.id));
       if (mix.bpm !== null && mix.camelotKey !== null) result.enriched++;
       else if (mix.bpm !== null) result.bpmOnly++;
@@ -97,12 +95,7 @@ export async function enrichMixData(limit: number): Promise<EnrichMixResult> {
         // Treat as a completed lookup: stamp it and count as no-data.
         await db
           .update(tracks)
-          .set({
-            bpm: null,
-            camelotKey: null,
-            mixSource: null,
-            mixCheckedAt: new Date(),
-          })
+          .set({ mixCheckedAt: new Date() })
           .where(eq(tracks.id, row.id));
         result.noData++;
       } else {
