@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { getSpotifyTrack } from '@/lib/curation/agent/spotifySearch';
 import { enrichArtistGenres } from '@/lib/curation/enrichArtistGenres';
 import { lookupMix } from '@/lib/curation/mix/sources';
+import { fillFromReccoBeats } from '@/lib/curation/mix/fillFromReccoBeats';
 import { tagTrackIds } from '@/lib/curation/tagWithLLM';
 
 async function existingTrackId(spotifyTrackId: string): Promise<string | null> {
@@ -83,6 +84,10 @@ export async function importSpotifyTrack(spotifyTrackId: string): Promise<string
     // Left unstamped so the batch enrichment retries it later.
     console.error('import: tempo and key lookup failed', e);
   }
+  // ReccoBeats fills whatever that left blank.
+  await fillFromReccoBeats([trackId], { signal: AbortSignal.timeout(4000) }).catch((e) =>
+    console.error('import: ReccoBeats lookup failed', e)
+  );
 
   return trackId;
 }

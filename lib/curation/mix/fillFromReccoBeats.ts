@@ -25,7 +25,7 @@ export interface FillResult {
  */
 export async function fillFromReccoBeats(
   trackIds: string[],
-  opts: { signal?: AbortSignal } = {}
+  opts: { signal?: AbortSignal; pauseMs?: number } = {}
 ): Promise<FillResult> {
   const ids = [...new Set(trackIds)];
   const result: FillResult = {
@@ -73,7 +73,7 @@ export async function fillFromReccoBeats(
 
   const fetched = await fetchReccoBeats(
     incomplete.map((row) => row.spotifyTrackId),
-    { signal: opts.signal }
+    { signal: opts.signal, pauseMs: opts.pauseMs }
   );
   result.rateLimited = fetched.rateLimited;
   const completedSpotifyIds = new Set(fetched.completedIds);

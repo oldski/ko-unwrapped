@@ -5,6 +5,8 @@ import { db } from '@/db';
 import { tracks, vibeTags, trackArtists, artists } from '@/db/schema';
 import { inArray, eq } from 'drizzle-orm';
 import { buildPool, type DiscoveredCandidate } from '@/lib/curation/agent/buildPool';
+import { fillPoolMix } from '@/lib/curation/agent/fillPoolMix';
+import { fillFromReccoBeats } from '@/lib/curation/mix/fillFromReccoBeats';
 import { proposeDiscovery } from '@/lib/curation/agent/proposeDiscovery';
 import { resolveProposals, type ProposedTrack } from '@/lib/curation/agent/resolveTracks';
 import { similarForSeeds } from '@/lib/curation/agent/lastfm';
@@ -170,7 +172,13 @@ export async function POST(request: Request) {
       });
     }
 
-    const pool = buildPool(library, seeds, discovered);
+    // Tempo and key for pool tracks that lack them (mostly "new to you"
+    // tracks). A few quick requests; the build carries on if they fail or
+    // take more than four seconds.
+    const pool = await fillPoolMix(buildPool(library, seeds, discovered), async (ids) => {
+      const fill = await fillFromReccoBeats(ids, { signal: AbortSignal.timeout(4000), pauseMs: 0 });
+      return fill.values;
+    });
 
     // ---- Director (fallback on failure) ----
     try {
