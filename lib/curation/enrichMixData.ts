@@ -2,7 +2,7 @@ import { db } from '@/db';
 import { tracks, artists, trackArtists } from '@/db/schema';
 import { eq, isNull, inArray, asc } from 'drizzle-orm';
 import { lookupMix, RateLimitError, PermanentLookupError, type MixLookup } from './mix/sources';
-import { fillBlanks } from './mix/fillBlanks';
+import { fillBlanksSet } from './mix/mixWrite';
 
 const THROTTLE_MS = 700;
 
@@ -41,13 +41,7 @@ export async function enrichMixData(limit: number): Promise<EnrichMixResult> {
   }
 
   const rows = await db
-    .select({
-      id: tracks.id,
-      trackName: tracks.trackName,
-      bpm: tracks.bpm,
-      camelotKey: tracks.camelotKey,
-      mixSource: tracks.mixSource,
-    })
+    .select({ id: tracks.id, trackName: tracks.trackName })
     .from(tracks)
     .where(isNull(tracks.mixCheckedAt))
     .orderBy(asc(tracks.createdAt))
@@ -80,16 +74,11 @@ export async function enrichMixData(limit: number): Promise<EnrichMixResult> {
     const trackArtistNames = artistsByTrack.get(row.id) ?? [];
     try {
       const mix = await tryArtistsForTrack(trackArtistNames, row.trackName);
-      // Fill blanks only: a value already stored (from any source) stays.
-      const merged = fillBlanks(row, mix, mix.source ?? '');
+      // Fill blanks only, enforced by the database: a value stored by any
+      // source, even one written while this lookup was running, stays.
       await db
         .update(tracks)
-        .set({
-          bpm: merged.bpm,
-          camelotKey: merged.camelotKey,
-          mixSource: merged.mixSource,
-          mixCheckedAt: new Date(),
-        })
+        .set(fillBlanksSet(mix, mix.source ?? '', 'always')!)
         .where(eq(tracks.id, row.id));
       if (mix.bpm !== null && mix.camelotKey !== null) result.enriched++;
       else if (mix.bpm !== null) result.bpmOnly++;

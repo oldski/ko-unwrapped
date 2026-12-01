@@ -71,6 +71,33 @@ describe('fetchReccoBeats', () => {
     const dead = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
     await expect(fetchReccoBeats(['a'], { fetchImpl: dead, pauseMs: 0 })).rejects.toThrow('offline');
   });
+  it('keeps finished chunks when a later request fails, and says so', async () => {
+    let n = 0;
+    const fetchImpl = (async () => (++n === 1 ? ok([item('id0')]) : new Response('', { status: 503 }))) as unknown as typeof fetch;
+    const r = await fetchReccoBeats(ids(100), { fetchImpl, pauseMs: 0 });
+    expect(r.completedIds).toHaveLength(40);
+    expect(r.found.size).toBe(1);
+    expect(r.error).toMatch(/503/);
+    expect(r.rateLimited).toBe(false);
+  });
+  it('treats a rejected chunk as nothing found and carries on', async () => {
+    let n = 0;
+    const fetchImpl = (async () => (++n === 2 ? new Response('', { status: 400 }) : ok([item(n === 1 ? 'id0' : 'id80')]))) as unknown as typeof fetch;
+    const r = await fetchReccoBeats(ids(100), { fetchImpl, pauseMs: 0 });
+    expect(n).toBe(3);
+    expect(r.completedIds).toHaveLength(100);
+    expect([...r.found.keys()]).toEqual(['id0', 'id80']);
+    expect(r.rejectedChunks).toBe(1);
+  });
+  it('hands each finished chunk to onChunk before asking for the next', async () => {
+    const order: string[] = [];
+    const fetchImpl = (async () => { order.push('fetch'); return ok([]); }) as unknown as typeof fetch;
+    await fetchReccoBeats(ids(50), {
+      fetchImpl, pauseMs: 0,
+      onChunk: async (_found, chunk) => { order.push(`chunk:${chunk.length}`); },
+    });
+    expect(order).toEqual(['fetch', 'chunk:40', 'fetch', 'chunk:10']);
+  });
   it('makes no request for an empty list', async () => {
     let n = 0;
     const fetchImpl = (async () => { n++; return ok([]); }) as unknown as typeof fetch;

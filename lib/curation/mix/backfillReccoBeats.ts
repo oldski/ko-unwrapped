@@ -7,8 +7,36 @@ export interface BackfillResult {
   considered: number;
   filled: number;
   rateLimited: boolean;
-  /** Pass back as `after` to continue; null when the run reached the end. */
+  /** Set when the service failed partway; what finished was written. */
+  error?: string;
+  /** Pass back as `after` to continue. */
   nextAfter: string | null;
+  /** True only when there is nothing left to ask about. */
+  done: boolean;
+}
+
+/**
+ * Where the next page starts. The cursor moves only past ids that finished
+ * in an unbroken run from the start of the page, so nothing is skipped.
+ */
+export function backfillCursor(input: {
+  ids: string[];
+  completed: string[];
+  limit: number;
+  stopped: boolean;
+  after?: string;
+}): { nextAfter: string | null; done: boolean } {
+  const { ids, limit, stopped, after } = input;
+  if (ids.length === 0) return { nextAfter: null, done: true };
+  const finished = new Set(input.completed);
+  let lastDone: string | null = null;
+  for (const id of ids) {
+    if (!finished.has(id)) break;
+    lastDone = id;
+  }
+  const more = stopped || ids.length === limit;
+  if (!more) return { nextAfter: null, done: true };
+  return { nextAfter: lastDone ?? after ?? null, done: false };
 }
 
 /**
@@ -25,23 +53,22 @@ export async function backfillReccoBeats(limit: number, after?: string): Promise
     .limit(limit);
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) {
-    return { considered: 0, filled: 0, rateLimited: false, nextAfter: null };
+    return { considered: 0, filled: 0, rateLimited: false, nextAfter: null, done: true };
   }
 
   const fill = await fillFromReccoBeats(ids);
-
-  // Resume after the last id of the finished run from the start of the page.
-  const done = new Set(fill.completedTrackIds);
-  let lastDone: string | null = null;
-  for (const id of ids) {
-    if (!done.has(id)) break;
-    lastDone = id;
-  }
-  const more = fill.rateLimited || ids.length === limit;
+  const cursor = backfillCursor({
+    ids,
+    completed: fill.completedTrackIds,
+    limit,
+    stopped: fill.rateLimited || !!fill.error,
+    after,
+  });
   return {
     considered: fill.considered,
     filled: fill.filled,
     rateLimited: fill.rateLimited,
-    nextAfter: more ? (lastDone ?? after ?? null) : null,
+    ...(fill.error ? { error: fill.error } : {}),
+    ...cursor,
   };
 }

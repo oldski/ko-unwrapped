@@ -5,6 +5,7 @@ import { getSpotifyTrack } from '@/lib/curation/agent/spotifySearch';
 import { enrichArtistGenres } from '@/lib/curation/enrichArtistGenres';
 import { lookupMix } from '@/lib/curation/mix/sources';
 import { fillFromReccoBeats } from '@/lib/curation/mix/fillFromReccoBeats';
+import { fillBlanksSet } from '@/lib/curation/mix/mixWrite';
 import { tagTrackIds } from '@/lib/curation/tagWithLLM';
 
 async function existingTrackId(spotifyTrackId: string): Promise<string | null> {
@@ -78,7 +79,7 @@ export async function importSpotifyTrack(spotifyTrackId: string): Promise<string
     const mix = await lookupMix(hit.artistNames[0] ?? '', hit.trackName);
     await db
       .update(tracks)
-      .set({ bpm: mix.bpm, camelotKey: mix.camelotKey, mixSource: mix.source, mixCheckedAt: new Date() })
+      .set(fillBlanksSet(mix, mix.source ?? '', 'always')!)
       .where(eq(tracks.id, trackId));
   } catch (e) {
     // Left unstamped so the batch enrichment retries it later.
