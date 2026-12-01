@@ -30,7 +30,7 @@ export function cleanTrackTitle(title: string): string {
   return idx === -1 ? title : title.slice(0, idx).trim();
 }
 
-function sanityBpm(n: unknown): number | null {
+export function sanityBpm(n: unknown): number | null {
   const v = Number(n);
   return Number.isFinite(v) && v >= 40 && v <= 220 ? v : null;
 }

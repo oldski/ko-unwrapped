@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toCamelot } from '@/lib/curation/mix/camelot';
+import { toCamelot, camelotFromPitch } from '@/lib/curation/mix/camelot';
 
 describe('toCamelot', () => {
   it('maps majors onto the B wheel', () => {
@@ -34,5 +34,20 @@ describe('toCamelot', () => {
     expect(toCamelot('')).toBeNull();
     expect(toCamelot('H#')).toBeNull();
     expect(toCamelot('123')).toBeNull();
+  });
+});
+
+describe('camelotFromPitch', () => {
+  it('maps pitch class and mode to the wheel', () => {
+    expect(camelotFromPitch(0, 1)).toBe('8B'); // C major
+    expect(camelotFromPitch(9, 0)).toBe('8A'); // A minor
+    expect(camelotFromPitch(10, 0)).toBe('3A'); // Bb minor
+    expect(camelotFromPitch(11, 1)).toBe('1B'); // B major
+  });
+  it('returns null for no key or no mode', () => {
+    expect(camelotFromPitch(-1, 1)).toBeNull();
+    expect(camelotFromPitch(12, 0)).toBeNull();
+    expect(camelotFromPitch(3, 2)).toBeNull();
+    expect(camelotFromPitch(NaN, 1)).toBeNull();
   });
 });
