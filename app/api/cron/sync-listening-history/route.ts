@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
+import { enrichNewTracks } from '@/lib/curation/mix/enrichNewTracks';
 
 export const dynamic = 'force-dynamic';
+// The tempo and key lookup after the sync can take up to about 40 seconds.
+export const maxDuration = 120;
 
 export async function GET(request: Request) {
   try {
@@ -22,12 +25,18 @@ export async function GET(request: Request) {
 
     const data = await response.json();
 
+    // Tempo and key for tracks not yet looked up. Runs here, behind the cron
+    // secret, and never changes whether the sync counts as a success.
+    const mix = await enrichNewTracks();
+    console.log('🎚️  Mix lookup:', mix);
+
     if (response.ok) {
       console.log('✅ Cron sync successful:', data);
       return NextResponse.json({
         success: true,
         message: 'Cron sync completed',
         data,
+        mix,
       });
     } else {
       console.error('❌ Cron sync failed:', data);
@@ -36,6 +45,7 @@ export async function GET(request: Request) {
           success: false,
           error: 'Sync failed',
           details: data,
+          mix,
         },
         { status: 500 }
       );
