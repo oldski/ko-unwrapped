@@ -1,7 +1,7 @@
 import { db } from '@/db';
 import { artists, artistGenres } from '@/db/schema';
 import { getArtists } from '@/lib/spotify';
-import { eq, sql, lt, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, sql, lt, isNull, or } from 'drizzle-orm';
 
 const SPOTIFY_BATCH_SIZE = 50;
 const STALE_AFTER_DAYS = 90;
@@ -19,8 +19,15 @@ export interface EnrichArtistGenresResult {
  *  - has fetched_at older than STALE_AFTER_DAYS days.
  *
  * Upserts (artistId, genres, fetchedAt) into artist_genres. Idempotent.
+ *
+ * Pass `onlyArtistIds` to limit the run to those artists. The unscoped run
+ * walks every missing and stale artist, which is thousands of rows and
+ * minutes of work: right for a cron job, wrong inside a request.
  */
-export async function enrichArtistGenres(): Promise<EnrichArtistGenresResult> {
+export async function enrichArtistGenres(onlyArtistIds?: string[]): Promise<EnrichArtistGenresResult> {
+  if (onlyArtistIds && onlyArtistIds.length === 0) {
+    return { artistsProcessed: 0, artistsUpdated: 0, totalGenresFound: 0, errors: [] };
+  }
   const staleThreshold = new Date(Date.now() - STALE_AFTER_DAYS * 24 * 60 * 60 * 1000);
 
   const rows = await db
@@ -31,7 +38,12 @@ export async function enrichArtistGenres(): Promise<EnrichArtistGenresResult> {
     })
     .from(artists)
     .leftJoin(artistGenres, eq(artistGenres.artistId, artists.id))
-    .where(or(isNull(artistGenres.fetchedAt), lt(artistGenres.fetchedAt, staleThreshold)));
+    .where(
+      and(
+        onlyArtistIds ? inArray(artists.id, onlyArtistIds) : undefined,
+        or(isNull(artistGenres.fetchedAt), lt(artistGenres.fetchedAt, staleThreshold))
+      )
+    );
 
   if (!rows.length) {
     return { artistsProcessed: 0, artistsUpdated: 0, totalGenresFound: 0, errors: [] };

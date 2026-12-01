@@ -31,6 +31,7 @@ export interface SpotifyTrackHit {
   spotifyTrackId: string;
   trackName: string;
   artistNames: string[];
+  artists: { spotifyArtistId: string; name: string }[];
   primaryArtistSpotifyId: string;
   durationMs: number;
   popularity: number;
@@ -38,21 +39,14 @@ export interface SpotifyTrackHit {
   albumImageUrl: string | null;
 }
 
-async function search(q: string): Promise<SpotifyTrackHit | null> {
-  const token = await appToken();
-  const res = await fetch(
-    `https://api.spotify.com/v1/search?type=track&limit=1&q=${encodeURIComponent(q)}`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (!res.ok) throw new Error(`Spotify search failed: ${res.status}`);
-  const data = await res.json();
-  const t = data?.tracks?.items?.[0];
-  if (!t) return null;
+function toHit(t: any): SpotifyTrackHit {
+  const artists = (t.artists ?? []).map((a: any) => ({ spotifyArtistId: a.id, name: a.name }));
   return {
     spotifyTrackId: t.id,
     trackName: t.name,
-    artistNames: t.artists.map((a: any) => a.name),
-    primaryArtistSpotifyId: t.artists[0]?.id ?? '',
+    artistNames: artists.map((a: { name: string }) => a.name),
+    artists,
+    primaryArtistSpotifyId: artists[0]?.spotifyArtistId ?? '',
     durationMs: t.duration_ms,
     popularity: t.popularity ?? 0,
     albumName: t.album?.name ?? null,
@@ -60,9 +54,34 @@ async function search(q: string): Promise<SpotifyTrackHit | null> {
   };
 }
 
+/** Free-text track search, best matches first. */
+export async function searchTracks(q: string, limit: number): Promise<SpotifyTrackHit[]> {
+  const token = await appToken();
+  const res = await fetch(
+    `https://api.spotify.com/v1/search?type=track&limit=${limit}&q=${encodeURIComponent(q)}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error(`Spotify search failed: ${res.status}`);
+  const data = await res.json();
+  return (data?.tracks?.items ?? []).filter((t: any) => t?.id).map(toHit);
+}
+
+/** One track by its Spotify id. Null when Spotify has no such track. */
+export async function getSpotifyTrack(spotifyTrackId: string): Promise<SpotifyTrackHit | null> {
+  const token = await appToken();
+  const res = await fetch(
+    `https://api.spotify.com/v1/tracks/${encodeURIComponent(spotifyTrackId)}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`Spotify track lookup failed: ${res.status}`);
+  return toHit(await res.json());
+}
+
 /** Field-scoped search first, free-text fallback. Null when Spotify has no match. */
 export async function searchTrack(trackName: string, artistName: string): Promise<SpotifyTrackHit | null> {
-  const scoped = await search(`track:"${trackName}" artist:"${artistName}"`);
+  const [scoped] = await searchTracks(`track:"${trackName}" artist:"${artistName}"`, 1);
   if (scoped) return scoped;
-  return search(`${trackName} ${artistName}`);
+  const [loose] = await searchTracks(`${trackName} ${artistName}`, 1);
+  return loose ?? null;
 }

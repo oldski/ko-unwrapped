@@ -7,6 +7,23 @@ export interface TrackHit {
   albumImageUrl: string | null;
   popularity: number | null;
   plays: number;
+  bpm: number | null;
+  camelotKey: string | null;
+  tags: string[];
+}
+
+/** A picked track. `pending` while a Spotify pick is still being imported. */
+export interface Seed extends TrackHit {
+  pending?: boolean;
+}
+
+/** A search result that is on Spotify but not in the library yet. */
+export interface SpotifyHit {
+  spotifyTrackId: string;
+  trackName: string;
+  artistNames: string[];
+  durationMs: number;
+  albumImageUrl: string | null;
 }
 
 export interface SetTrack {
