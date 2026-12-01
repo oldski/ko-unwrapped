@@ -2,6 +2,7 @@ import { db } from '@/db';
 import { tracks, artists, trackArtists } from '@/db/schema';
 import { eq, isNull, inArray, asc } from 'drizzle-orm';
 import { lookupMix, RateLimitError, PermanentLookupError, type MixLookup } from './mix/sources';
+import { fillBlanks } from './mix/fillBlanks';
 
 const THROTTLE_MS = 700;
 
@@ -40,7 +41,13 @@ export async function enrichMixData(limit: number): Promise<EnrichMixResult> {
   }
 
   const rows = await db
-    .select({ id: tracks.id, trackName: tracks.trackName })
+    .select({
+      id: tracks.id,
+      trackName: tracks.trackName,
+      bpm: tracks.bpm,
+      camelotKey: tracks.camelotKey,
+      mixSource: tracks.mixSource,
+    })
     .from(tracks)
     .where(isNull(tracks.mixCheckedAt))
     .orderBy(asc(tracks.createdAt))
@@ -73,12 +80,14 @@ export async function enrichMixData(limit: number): Promise<EnrichMixResult> {
     const trackArtistNames = artistsByTrack.get(row.id) ?? [];
     try {
       const mix = await tryArtistsForTrack(trackArtistNames, row.trackName);
+      // Fill blanks only: a value already stored (from any source) stays.
+      const merged = fillBlanks(row, mix, mix.source ?? '');
       await db
         .update(tracks)
         .set({
-          bpm: mix.bpm,
-          camelotKey: mix.camelotKey,
-          mixSource: mix.source,
+          bpm: merged.bpm,
+          camelotKey: merged.camelotKey,
+          mixSource: merged.mixSource,
           mixCheckedAt: new Date(),
         })
         .where(eq(tracks.id, row.id));
@@ -97,12 +106,7 @@ export async function enrichMixData(limit: number): Promise<EnrichMixResult> {
         // Treat as a completed lookup: stamp it and count as no-data.
         await db
           .update(tracks)
-          .set({
-            bpm: null,
-            camelotKey: null,
-            mixSource: null,
-            mixCheckedAt: new Date(),
-          })
+          .set({ mixCheckedAt: new Date() })
           .where(eq(tracks.id, row.id));
         result.noData++;
       } else {
