@@ -4,13 +4,14 @@ import { DEFAULT_FILTERS, type Filters, type Preset, type SetTrack, type TrackHi
 // then ignored rather than half-read.
 export const SAVED_STATE_KEY = 'curate:v1';
 
+// Fields a newer page no longer keeps (the spare tracks an older build
+// returned, for one) are left behind on read.
 export interface SavedState {
   version: 1;
   seeds: TrackHit[];
   filters: Filters;
   preset: Preset;
   set: SetTrack[];
-  alternates: SetTrack[];
   excluded: string[];
   notes: Record<string, string>;
   narrative: string;
@@ -36,7 +37,6 @@ export function parseSavedState(raw: string | null): SavedState | null {
     set: data.set,
     filters: { ...DEFAULT_FILTERS, ...(typeof data.filters === 'object' && data.filters ? data.filters : {}) },
     preset: PRESETS.includes(data.preset) ? data.preset : 'balanced',
-    alternates: Array.isArray(data.alternates) ? data.alternates : [],
     excluded: Array.isArray(data.excluded) ? data.excluded : [],
     notes: data.notes && typeof data.notes === 'object' ? data.notes : {},
     narrative: typeof data.narrative === 'string' ? data.narrative : '',

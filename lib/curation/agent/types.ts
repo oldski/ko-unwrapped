@@ -25,14 +25,6 @@ export interface PoolTrack {
   discoveryReason?: string;       // proposer/Last.fm justification
 }
 
-export interface DirectorSet {
-  trackIds: string[];             // ordered
-  placementNotes: Record<string, string>; // trackId -> note
-  transitions: { fromIndex: number; note: string }[];
-  narrative: string;
-  title: string;                  // playlist name, '' when none
-}
-
 export interface AgentTrack extends Omit<PoolTrack, 'source'> {
   source: 'library' | 'discovery'; // discovery: never played, "new to you"
   placementNote: string;

@@ -99,6 +99,10 @@ export default function SetView({ state, onPush }: { state: CurateState; onPush:
         </p>
       )}
 
+      {!state.edited && verdict.some((v) => v.rating === 'clash') && (
+        <p className="mt-1 text-xs text-[var(--ink-muted)]">No cleaner run was found through these picks.</p>
+      )}
+
       {state.narrative && (
         <p className="mt-2 max-w-[68ch] text-xs italic text-[var(--ink-muted)]">{state.narrative}</p>
       )}

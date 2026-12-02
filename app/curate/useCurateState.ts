@@ -40,8 +40,7 @@ export interface CurateState {
   setPreset: (p: Preset) => void;
 
   set: SetTrack[];
-  alternates: SetTrack[];
-  /** Director's transition notes, keyed by pairKey(fromId, toId). */
+  /** Transition notes, keyed by pairKey(fromId, toId). */
   notes: Record<string, string>;
   narrative: string;
   title: string;
@@ -81,7 +80,6 @@ export function useCurateState(): CurateState {
   const [preset, setPreset] = useState<Preset>('balanced');
 
   const [set, setSet] = useState<SetTrack[]>([]);
-  const [alternates, setAlternates] = useState<SetTrack[]>([]);
   const [excluded, setExcluded] = useState<string[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [narrative, setNarrative] = useState('');
@@ -107,7 +105,6 @@ export function useCurateState(): CurateState {
       setFilters(saved.filters);
       setPreset(saved.preset);
       setSet(saved.set);
-      setAlternates(saved.alternates);
       setExcluded(saved.excluded);
       setNotes(saved.notes);
       setNarrative(saved.narrative);
@@ -125,14 +122,13 @@ export function useCurateState(): CurateState {
       filters,
       preset,
       set,
-      alternates,
       excluded,
       notes,
       narrative,
       title,
       edited,
     });
-  }, [hydrated, seeds, filters, preset, set, alternates, excluded, notes, narrative, title, edited]);
+  }, [hydrated, seeds, filters, preset, set, excluded, notes, narrative, title, edited]);
 
   /* ---------------------------------------------------------------- seeds */
 
@@ -266,7 +262,7 @@ export function useCurateState(): CurateState {
     setError(null);
     setFallbackNotice(null);
     setProgressStage('Finding candidates…');
-    const stages = ['Discovering new music…', 'Sequencing the set…'];
+    const stages = ['Discovering new music…', 'Building a run that mixes…'];
     const timers = stages.map((s, i) =>
       setTimeout(() => !stale() && setProgressStage(s), 4000 * (i + 1))
     );
@@ -295,25 +291,22 @@ export function useCurateState(): CurateState {
         ...t,
         energy: energyFromTags(t.tags),
       });
-      const sequenced: SetTrack[] = data.tracks.map(withEnergy);
       /*
-       * The director's notes describe pairs in the order it returned. They
-       * are keyed by pair before the set is reordered, so a note only ever
-       * shows between the two tracks it was written about.
+       * The order arrives already built for mixing: the tracks were chosen
+       * so each runs into the next. It is shown as it came. Reordering it
+       * here could only break transitions the build made on purpose.
        */
-      setNotes(keyNotesByPair(sequenced.map((t) => t.trackId), data.transitions ?? []));
-      /*
-       * Smoothed is the default, not an option you have to find. This is a
-       * mixing tool: the order that mixes is the answer.
-       */
-      setSet(smoothTransitions(sequenced));
-      setAlternates((data.alternates ?? []).map(withEnergy));
+      const built: SetTrack[] = data.tracks.map(withEnergy);
+      // Notes are keyed by pair, so a note only ever shows between the two
+      // tracks it was written about, however the set is edited later.
+      setNotes(keyNotesByPair(built.map((t) => t.trackId), data.transitions ?? []));
+      setSet(built);
       setNarrative(data.narrative ?? '');
       setTitle(data.title ?? '');
       setEdited(false);
       setUndo(null);
       if (data.mode === 'fallback') {
-        setFallbackNotice('The set director was unavailable, so this set was sequenced the classic way.');
+        setFallbackNotice('The notes and title could not be written. The set itself is not affected.');
       }
     } catch (e: any) {
       if (!stale()) setError(e.message);
@@ -438,7 +431,6 @@ export function useCurateState(): CurateState {
     setFilters(DEFAULT_FILTERS);
     setPreset('balanced');
     setSet([]);
-    setAlternates([]);
     setExcluded([]);
     setNotes({});
     setNarrative('');
@@ -464,7 +456,6 @@ export function useCurateState(): CurateState {
     preset,
     setPreset,
     set,
-    alternates,
     notes,
     narrative,
     title,

@@ -79,6 +79,7 @@ export default function SetRow({
               {track.trackName}
               {isSeed && <Tag>seed</Tag>}
               {track.source === 'discovery' && <Tag>new</Tag>}
+              {track.outsideGenres && <Tag>outside your genres</Tag>}
             </span>
             <span className="block truncate text-xs text-[var(--ink-muted)]">
               {track.artistNames.join(', ')}
