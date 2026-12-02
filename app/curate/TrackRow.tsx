@@ -48,7 +48,7 @@ export default function TrackRow({
           <span className="block truncate text-sm">{title}</span>
           <span className="block truncate text-xs text-[var(--ink-muted)]">{subtitle}</span>
           {genres && genres.length > 0 && (
-            <span className="block truncate text-[11px] text-[var(--ink-muted)] opacity-80">
+            <span className="block truncate text-xs text-[var(--ink-muted)] opacity-75">
               {genres.slice(0, 2).join(', ')}
             </span>
           )}
