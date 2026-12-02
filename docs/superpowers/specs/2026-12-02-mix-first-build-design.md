@@ -116,10 +116,10 @@ library, "put between" as the default, genres from the picks) on
   - among runs that satisfy the above, higher vibe score is preferred, one
     artist is not clumped, and energy follows a build, peak and comedown
     as far as it can. These are tie-breakers. They never buy a clash.
-- **Best effort at scale.** On small inputs the search is exact (tests
-  prove no clash when a clean run exists, and the fewest otherwise). On
-  the full pool it is a bounded search and may miss a cleaner run. The
-  page never claims the result is the minimum. *(My call.)*
+- **Best effort.** The search is bounded, not exhaustive, and may miss a
+  cleaner run. Tests pin its behaviour on small inputs where the clean
+  run is known. The page never claims the result is the minimum.
+  *(My call.)*
 - **Stepping outside the genres** (Kris's ruling, 2026-12-02). "Only
   these genres" is a preference the build gives up before it accepts a
   clash. The search first uses tracks inside the listed genres. Where a
