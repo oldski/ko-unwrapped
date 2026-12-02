@@ -30,6 +30,26 @@ describe('saved curate state', () => {
     const s = parseSavedState(JSON.stringify({ version: 1, seeds: [], set: [track] }))!;
     expect(s.set).toEqual([track]);
   });
+  it('treats a genre list saved before lists followed the picks as hand-edited', () => {
+    const s = parseSavedState(JSON.stringify({ version: 1, seeds: [], set: [], filters: { genreAllow: ['house'] } }))!;
+    expect(s.filters.genreAllowAuto).toBe(false);
+    expect(s.filters.genreAllow).toEqual(['house']);
+  });
+  it('lets an old state with no genre list start following the picks', () => {
+    const s = parseSavedState(JSON.stringify({ version: 1, seeds: [], set: [], filters: { genreAllow: [] } }))!;
+    expect(s.filters.genreAllowAuto).toBe(true);
+  });
+  it('keeps the saved choice between following the picks and a hand-edited list', () => {
+    const auto = parseSavedState(JSON.stringify({ version: 1, seeds: [], set: [], filters: { genreAllow: ['house'], genreAllowAuto: true } }))!;
+    expect(auto.filters.genreAllowAuto).toBe(true);
+    const manual = parseSavedState(JSON.stringify({ version: 1, seeds: [], set: [], filters: { genreAllow: [], genreAllowAuto: false } }))!;
+    expect(manual.filters.genreAllowAuto).toBe(false);
+  });
+  it('does not trust genre lists that are not lists of text', () => {
+    const s = parseSavedState(JSON.stringify({ version: 1, seeds: [], set: [], filters: { genreAllow: 'house', genreDeny: [1, 'dub'] } }))!;
+    expect(s.filters.genreAllow).toEqual([]);
+    expect(s.filters.genreDeny).toEqual(['dub']);
+  });
   it('never throws when storage is unavailable', () => {
     // tests run in node: there is no localStorage at all
     expect(readSavedState()).toBeNull();

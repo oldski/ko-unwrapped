@@ -16,6 +16,7 @@ export default function TrackRow({
   art,
   title,
   subtitle,
+  genres,
   bpm,
   camelotKey,
   status,
@@ -25,6 +26,8 @@ export default function TrackRow({
   art: string | null;
   title: string;
   subtitle: string;
+  /** The artists' genres. The first two are shown, so a pick's genre can be read before it is picked. */
+  genres?: string[];
   bpm?: number | null;
   camelotKey?: string | null;
   status: AddStatus;
@@ -44,6 +47,11 @@ export default function TrackRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm">{title}</span>
           <span className="block truncate text-xs text-[var(--ink-muted)]">{subtitle}</span>
+          {genres && genres.length > 0 && (
+            <span className="block truncate text-[11px] text-[var(--ink-muted)] opacity-80">
+              {genres.slice(0, 2).join(', ')}
+            </span>
+          )}
         </span>
         {hasMix && (
           <span className="font-data shrink-0 text-right text-xs leading-tight text-[var(--ink-muted)]">

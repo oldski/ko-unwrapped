@@ -10,6 +10,8 @@ export interface TrackHit {
   bpm: number | null;
   camelotKey: string | null;
   tags: string[];
+  /** Genres of the track's artists. Missing on picks saved before genres reached the page. */
+  genres?: string[];
 }
 
 /** A picked track. `pending` while a Spotify pick is still being imported. */
@@ -62,6 +64,8 @@ export interface Filters {
   popularityMax: number;
   genreAllow: string[];
   genreDeny: string[];
+  /** "Only these genres" follows the picks. Off once the list is edited by hand. */
+  genreAllowAuto: boolean;
 }
 
 export const DEFAULT_FILTERS: Filters = {
@@ -71,4 +75,5 @@ export const DEFAULT_FILTERS: Filters = {
   popularityMax: 100,
   genreAllow: [],
   genreDeny: [],
+  genreAllowAuto: true,
 };

@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { suggestGenres, type GenreCount } from '@/lib/curation/set/picksGenres';
 import type { Filters } from './types';
-import { BUTTON_PRIMARY, FOCUS } from './ui';
+import { useGenres } from './useGenres';
+import { BUTTON_PRIMARY, FOCUS, chip } from './ui';
 
 const FIELD =
   'mt-1 h-11 w-full rounded-lg border border-[var(--line)] bg-[var(--surface-raised)] px-3 text-sm outline-none focus:border-[var(--ink-signal)]';
@@ -56,18 +58,38 @@ function GenreField({
   label,
   values,
   onChange,
+  all,
+  note,
 }: {
   label: string;
   values: string[];
   onChange: (v: string[]) => void;
+  /** The genres that exist in the library, with track counts. Null until loaded. */
+  all: GenreCount[] | null;
+  note?: ReactNode;
 }) {
   const [text, setText] = useState('');
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const needle = text.trim().toLowerCase();
+  const suggestions = all ? suggestGenres(all, text, values) : [];
+  // Only genres that exist can be chosen: a list entry that matches nothing
+  // would quietly leave the build with no tracks.
+  const unknown = all !== null && needle !== '' && !all.some((g) => g.genre.toLowerCase().includes(needle));
+
+  const add = (genre: string) => {
+    setText('');
+    if (!values.includes(genre)) onChange([...values, genre]);
+  };
 
   const commit = (raw: string) => {
-    const genre = raw.trim().toLowerCase();
-    setText('');
-    if (genre && !values.includes(genre)) onChange([...values, genre]);
+    const typed = raw.trim().toLowerCase();
+    if (!typed) return;
+    if (all === null) return add(typed); // the list could not be loaded: take the text as typed
+    const matches = suggestGenres(all, typed, values);
+    const choice = matches.find((g) => g.genre.toLowerCase() === typed) ?? matches[0];
+    if (choice) add(choice.genre);
   };
 
   return (
@@ -89,6 +111,7 @@ function GenreField({
         ))}
         <input
           id={inputId}
+          ref={inputRef}
           value={text}
           onChange={(e) => {
             const v = e.target.value;
@@ -103,13 +126,33 @@ function GenreField({
               onChange(values.slice(0, -1));
             }
           }}
-          onBlur={() => commit(text)}
-          placeholder="Type a genre"
+          placeholder="Type to find a genre"
           enterKeyHint="done"
           autoCapitalize="none"
+          autoComplete="off"
           className="h-10 min-w-24 flex-1 bg-transparent px-1 text-sm text-[var(--ink-primary)] outline-none placeholder:text-[var(--ink-muted)]"
         />
       </div>
+      {suggestions.length > 0 && (
+        <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label={`Genres matching ${text.trim()}`}>
+          {suggestions.map((g) => (
+            <li key={g.genre}>
+              <button
+                type="button"
+                onClick={() => {
+                  add(g.genre);
+                  inputRef.current?.focus();
+                }}
+                className={chip(false)}
+              >
+                {g.genre}, {g.tracks.toLocaleString('en-US')} {g.tracks === 1 ? 'track' : 'tracks'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {unknown && <p className="mt-1.5">No genre in your library matches that.</p>}
+      {note && <div className="mt-1.5">{note}</div>}
     </div>
   );
 }
@@ -118,12 +161,37 @@ function GenreField({
 export default function ShapeEditor({
   filters,
   onChange,
+  picksCount,
   onDone,
 }: {
   filters: Filters;
   onChange: (f: Filters) => void;
+  picksCount: number;
   onDone: () => void;
 }) {
+  const allGenres = useGenres();
+
+  /*
+   * "Only these genres" starts as the picks' genres and keeps following the
+   * picks until it is changed here. From then on it is a hand-made list,
+   * with a way back.
+   */
+  const allowNote = !filters.genreAllowAuto ? (
+    <button
+      type="button"
+      onClick={() => onChange({ ...filters, genreAllowAuto: true })}
+      className={`${FOCUS} min-h-10 rounded-lg text-[var(--ink-signal)] underline underline-offset-2`}
+    >
+      Use my picks&apos; genres
+    </button>
+  ) : filters.genreAllow.length > 0 ? (
+    <p>From your picks. Remove any you do not want.</p>
+  ) : picksCount > 0 ? (
+    <p>Your picks have no genre data, so the build uses all genres.</p>
+  ) : (
+    <p>Fills in from your picks. Empty means all genres.</p>
+  );
+
   // After a field settles, a minimum above its maximum pulls the maximum up.
   const settle = (next: Filters) =>
     onChange({
@@ -156,12 +224,15 @@ export default function ShapeEditor({
       <GenreField
         label="Only these genres"
         values={filters.genreAllow}
-        onChange={(genreAllow) => onChange({ ...filters, genreAllow })}
+        onChange={(genreAllow) => onChange({ ...filters, genreAllow, genreAllowAuto: false })}
+        all={allGenres}
+        note={allowNote}
       />
       <GenreField
         label="Never these genres"
         values={filters.genreDeny}
         onChange={(genreDeny) => onChange({ ...filters, genreDeny })}
+        all={allGenres}
       />
       <button type="button" onClick={onDone} className={`${BUTTON_PRIMARY} justify-self-end`}>
         Done

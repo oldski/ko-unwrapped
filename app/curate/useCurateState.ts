@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { energyFromTags } from '@/lib/curation/energy';
 import { smoothTransitions } from '@/lib/curation/smoothTransitions';
 import { keyNotesByPair } from '@/lib/curation/set/transitionNotes';
+import { followPicks } from '@/lib/curation/set/picksGenres';
 import { clearSavedState, readSavedState, writeSavedState } from './savedState';
 import type { Filters, Preset, Seed, SetTrack, SpotifyHit, TrackHit } from './types';
 import { DEFAULT_FILTERS } from './types';
@@ -129,6 +130,45 @@ export function useCurateState(): CurateState {
       edited,
     });
   }, [hydrated, seeds, filters, preset, set, excluded, notes, narrative, title, edited]);
+
+  /*
+   * "Only these genres" follows the picks until it is edited by hand:
+   * adding a pick adds its genres, removing one removes the genres no other
+   * pick has.
+   */
+  useEffect(() => {
+    if (!hydrated) return;
+    setFilters((f) => followPicks(f, seeds));
+  }, [hydrated, seeds, filters.genreAllowAuto]);
+
+  // Picks saved before genres reached the page are looked up once, so the
+  // genre list can follow them too.
+  useEffect(() => {
+    if (!hydrated) return;
+    const missing = seeds.filter((s) => !s.pending && s.genres === undefined).map((s) => s.trackId);
+    if (missing.length === 0) return;
+    let gone = false;
+    fetch(`/api/curation/tracks?ids=${encodeURIComponent(missing.join(','))}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (gone || !data?.success) return;
+        const found = new Map<string, string[]>(
+          (data.tracks as TrackHit[]).map((t) => [t.trackId, t.genres ?? []])
+        );
+        // Every pick asked about gets an answer, so this never asks twice.
+        setSeeds((prev) =>
+          prev.map((s) =>
+            missing.includes(s.trackId) && s.genres === undefined
+              ? { ...s, genres: found.get(s.trackId) ?? [] }
+              : s
+          )
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [hydrated, seeds]);
 
   /* ---------------------------------------------------------------- seeds */
 

@@ -21,6 +21,23 @@ export interface SavedState {
 
 const PRESETS: Preset[] = ['familiar', 'balanced', 'adventurous'];
 
+const textList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+function parseFilters(raw: unknown): Filters {
+  const saved = typeof raw === 'object' && raw ? (raw as Partial<Filters>) : {};
+  const genreAllow = textList(saved.genreAllow);
+  return {
+    ...DEFAULT_FILTERS,
+    ...saved,
+    genreAllow,
+    genreDeny: textList(saved.genreDeny),
+    // A state saved before the list could follow the picks has no flag. A
+    // list someone typed is theirs to keep; an empty one was only ever the
+    // old default, so it may start following.
+    genreAllowAuto: typeof saved.genreAllowAuto === 'boolean' ? saved.genreAllowAuto : genreAllow.length === 0,
+  };
+}
+
 export function parseSavedState(raw: string | null): SavedState | null {
   if (!raw) return null;
   let data: any;
@@ -35,7 +52,7 @@ export function parseSavedState(raw: string | null): SavedState | null {
     version: 1,
     seeds: data.seeds,
     set: data.set,
-    filters: { ...DEFAULT_FILTERS, ...(typeof data.filters === 'object' && data.filters ? data.filters : {}) },
+    filters: parseFilters(data.filters),
     preset: PRESETS.includes(data.preset) ? data.preset : 'balanced',
     excluded: Array.isArray(data.excluded) ? data.excluded : [],
     notes: data.notes && typeof data.notes === 'object' ? data.notes : {},
