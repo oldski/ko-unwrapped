@@ -1,6 +1,6 @@
 # Mixing-first sets, a Fix that works, and genres from your picks: design
 
-Date: 2026-12-02. Status: awaiting approval. Size: a project.
+Date: 2026-12-02. Status: approved by Kris 2026-12-02. Size: a project.
 
 ## Intent
 
@@ -120,15 +120,23 @@ library, "put between" as the default, genres from the picks) on
   prove no clash when a clean run exists, and the fewest otherwise). On
   the full pool it is a bounded search and may miss a cleaner run. The
   page never claims the result is the minimum. *(My call.)*
-- **When a clean run is not found** (few candidates, or picks that
-  nothing connects) it returns the run with the fewest clashes it found, and the
-  page says why in one line above the set, for example "Only 48 tracks
-  fit these genres, so 2 transitions clash. Removing a genre would help."
+- **Stepping outside the genres** (Kris's ruling, 2026-12-02). "Only
+  these genres" is a preference the build gives up before it accepts a
+  clash. The search first uses tracks inside the listed genres. Where a
+  transition cannot be made clean with those, it may use a track from
+  outside them, as few as it needs. Each such track is labelled "outside
+  your genres" in the set. "Never these genres", popularity and the
+  excluded list are never relaxed.
+- **When a clean run is still not found** (picks that nothing connects)
+  it returns the run with the fewest clashes it found, and the page says
+  so in one line above the set.
 - **Picks without tempo or key** stay in. The transitions beside them read
   "can't be judged", as today. Nothing else without data is chosen.
-- **Discovery share.** The preset's share (0, 30%, 60%) becomes a
-  preference the chain tries to reach with discovery tracks that have
-  data. It is not allowed to cost a clash. *(My call.)*
+- **Discovery share** (Kris's ruling, 2026-12-02). The preset's share
+  (0, 30%, 60%) becomes "up to": the chain prefers "new to you" tracks
+  that have data until the share is reached, and never accepts a clash to
+  get there. A typical set will carry one to three. Finding many more new
+  candidates per build is a possible later project, not this one.
 - **The LLM** receives the final order and returns title, narrative, a
   placement note per track and a note per transition. It cannot change
   the tracks or the order. If it fails, the set still comes back, with no
@@ -179,8 +187,8 @@ library, "put between" as the default, genres from the picks) on
   part of the name ("house" suggests "melodic house", "jazz house").
   Free text that matches no genre is not accepted.
 - **What "only these" means.** Unchanged: a track passes if any of its
-  artists has any listed genre. With a list set, tracks with no genre
-  data are left out (30% of the library); the summary line says how many
+  artists has any listed genre. Tracks with no genre data (30% of the
+  library) count as outside the list. The summary line says how many
   tracks the current shape leaves to build from.
 - **Discovery tracks** are held to the same genre filters when their
   artist's genres are known, and pass when they are not. *(My call.)*
@@ -203,7 +211,9 @@ library, "put between" as the default, genres from the picks) on
 
 - Unit tests for the chain builder: picks always present; no clash when a
   clean run exists; fewest clashes when it does not; duration window;
-  tracks without data never chosen; deterministic.
+  tracks without data never chosen; outside-genre tracks used only when
+  the inside ones cannot make a transition clean, and never a denied
+  genre; deterministic.
 - Unit tests for the fix search ranking and the genre prefill rules
   (follow picks, stop on hand edit, reset).
 - Three real builds afterwards (no genre limit, picks' genres, one narrow
