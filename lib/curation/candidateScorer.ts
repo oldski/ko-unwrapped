@@ -7,8 +7,10 @@ import {
   vibeTags,
   listeningSessions,
   sessionTracks,
+  playHistory,
 } from '@/db/schema';
 import { eq, inArray } from 'drizzle-orm';
+import { genreGate } from '@/lib/curation/set/genreGate';
 
 const DEFAULT_DURATION_MIN_MS = 45 * 60 * 1000;
 const DEFAULT_DURATION_MAX_MS = 60 * 60 * 1000;
@@ -46,6 +48,19 @@ export interface CandidateTrack {
   tags: string[];
   score: number;
   reasons: string[];
+}
+
+/** A scored track with what the set builder and Fix need beyond the score. */
+export interface ScoredTrack extends CandidateTrack {
+  genres: string[];
+  inGenres: boolean; // passes "only these genres" (true when the list is empty)
+  played: boolean; // has play history; false for tracks only discovery or import added
+}
+
+export interface ScoreLibraryResult {
+  /** Every track passing deny, popularity and exclude, best score first. Seeds are left out. */
+  scored: ScoredTrack[];
+  seedProfile: RankCandidatesResult['meta']['seedProfile'];
 }
 
 export interface RankCandidatesResult {
@@ -108,12 +123,21 @@ function distributionSimilarity(a: Record<number, number>, b: Record<number, num
   return Math.max(0, 1 - diff / 2);
 }
 
-export async function rankCandidates(input: RankCandidatesInput): Promise<RankCandidatesResult> {
+interface ScoredRow {
+  track: ScoredTrack;
+  score: number; // unrounded, for ordering
+  artistIds: string[];
+}
+
+async function scoreAll(input: RankCandidatesInput): Promise<{
+  rows: ScoredRow[];
+  seedProfile: RankCandidatesResult['meta']['seedProfile'];
+  constraintsApplied: string[];
+}> {
   const seedIds = input.seedTrackIds ?? [];
   if (seedIds.length === 0) {
     throw new Error('At least one seed track is required.');
   }
-  const [durMin, durMax] = input.durationTargetMs ?? [DEFAULT_DURATION_MIN_MS, DEFAULT_DURATION_MAX_MS];
   const exclude = new Set([...(input.excludeTrackIds ?? []), ...seedIds]);
 
   // ---------- Load core track data ----------
@@ -177,6 +201,10 @@ export async function rankCandidates(input: RankCandidatesInput): Promise<RankCa
     set.add(row.tag);
     tagsByTrack.set(row.trackId, set);
   }
+
+  // ---------- Played or not ----------
+  const playedRows = await db.selectDistinct({ trackId: playHistory.trackId }).from(playHistory);
+  const playedIds = new Set(playedRows.map((r) => r.trackId));
 
   // ---------- Session memberships ----------
   // Sessions that contain any seed (used for co-session scoring) and a per-track
@@ -262,24 +290,23 @@ export async function rankCandidates(input: RankCandidatesInput): Promise<RankCa
     score: number;
     components: Record<string, number>;
     artistIds: string[];
+    genres: string[];
+    inGenres: boolean;
   }
 
   const scored: Scored[] = [];
   for (const t of allTracks) {
     if (exclude.has(t.id)) continue;
 
-    const candidateGenres = new Set(genresForTrack(t.id));
+    const genreList = genresForTrack(t.id);
+    const candidateGenres = new Set(genreList);
     const candidateTags = tagsByTrack.get(t.id) ?? new Set<string>();
 
     // ---- Hard gates ----
-    if (input.genreAllow?.length) {
-      const ok = input.genreAllow.some((g) => candidateGenres.has(g));
-      if (!ok) continue;
-    }
-    if (input.genreDeny?.length) {
-      const blocked = input.genreDeny.some((g) => candidateGenres.has(g));
-      if (blocked) continue;
-    }
+    // "Never these genres" removes a track. Missing "only these genres" does
+    // not: the track is kept and marked, so callers can step outside the list.
+    const verdict = genreGate(genreList, input.genreAllow ?? [], input.genreDeny ?? []);
+    if (verdict === 'denied') continue;
     if (input.tagAllow?.length) {
       const ok = input.tagAllow.some((tag) => candidateTags.has(tag));
       if (!ok) continue;
@@ -331,74 +358,12 @@ export async function rankCandidates(input: RankCandidatesInput): Promise<RankCa
       score,
       components: { genreOverlap, tagOverlap, coSession, timeAffinity, popProximity },
       artistIds: (artistsByTrack.get(t.id) ?? []).map((a) => a.id),
+      genres: genreList,
+      inGenres: verdict === 'in',
     });
   }
 
   scored.sort((a, b) => b.score - a.score);
-
-  // ---------- Duration-targeted selection w/ anti-clumping ----------
-  const chosen: Scored[] = [];
-  let totalMs = 0;
-  const recentArtistIds: Set<string>[] = [];
-
-  function violatesAntiClump(candidateArtistIds: string[]): boolean {
-    const window = recentArtistIds.slice(-ANTI_CLUMP_WINDOW);
-    for (const set of window) {
-      for (const aid of candidateArtistIds) if (set.has(aid)) return true;
-    }
-    return false;
-  }
-
-  // First pass: strict score, strict anti-clumping.
-  for (const c of scored) {
-    const dur = tracksById.get(c.trackId)?.durationMs ?? 0;
-    if (totalMs + dur > durMax) continue;
-    if (violatesAntiClump(c.artistIds)) continue;
-    chosen.push(c);
-    recentArtistIds.push(new Set(c.artistIds));
-    totalMs += dur;
-    if (totalMs >= durMin) break;
-  }
-
-  // Second pass: if under the min, relax anti-clumping and keep filling.
-  if (totalMs < durMin) {
-    const chosenIds = new Set(chosen.map((c) => c.trackId));
-    for (const c of scored) {
-      if (chosenIds.has(c.trackId)) continue;
-      const dur = tracksById.get(c.trackId)?.durationMs ?? 0;
-      if (totalMs + dur > durMax) continue;
-      chosen.push(c);
-      totalMs += dur;
-      if (totalMs >= durMin) break;
-    }
-  }
-
-  // ---------- Sequencing ----------
-  // Opener: highest-scoring track with popularity >= median.
-  // Outro: 1-2 lowest-popularity tracks at the end.
-  // Middle: by score descending, with anti-clump preference.
-  function sequenceChosen(items: Scored[]): Scored[] {
-    if (items.length < 3) return [...items];
-    const pops = items.map((c) => tracksById.get(c.trackId)?.popularity ?? 0);
-    const popMedian = median(pops);
-
-    const sortedByScore = [...items].sort((a, b) => b.score - a.score);
-    const opener =
-      sortedByScore.find((c) => (tracksById.get(c.trackId)?.popularity ?? 0) >= popMedian) ??
-      sortedByScore[0];
-
-    const remaining = items.filter((c) => c.trackId !== opener.trackId);
-    remaining.sort((a, b) => (tracksById.get(a.trackId)?.popularity ?? 0) - (tracksById.get(b.trackId)?.popularity ?? 0));
-    const outroCount = Math.min(2, Math.max(1, Math.floor(items.length / 8)));
-    const outro = remaining.slice(0, outroCount);
-    const middle = remaining
-      .slice(outroCount)
-      .sort((a, b) => b.score - a.score);
-
-    return [opener, ...middle, ...outro];
-  }
-
-  const sequenced = sequenceChosen(chosen);
 
   // ---------- Reasons ----------
   function topReasons(c: Scored): string[] {
@@ -416,7 +381,7 @@ export async function rankCandidates(input: RankCandidatesInput): Promise<RankCa
       .map(([k, v]) => labels[k](v as number));
   }
 
-  function toCandidate(c: Scored): CandidateTrack {
+  function toScored(c: Scored): ScoredTrack {
     const t = tracksById.get(c.trackId)!;
     const artistNames = (artistsByTrack.get(c.trackId) ?? []).map((a) => a.name);
     return {
@@ -432,14 +397,110 @@ export async function rankCandidates(input: RankCandidatesInput): Promise<RankCa
       tags: [...(tagsByTrack.get(c.trackId) ?? [])],
       score: Number(c.score.toFixed(4)),
       reasons: topReasons(c),
+      genres: c.genres,
+      inGenres: c.inGenres,
+      played: playedIds.has(c.trackId),
     };
   }
 
+  return {
+    rows: scored.map((c) => ({ track: toScored(c), score: c.score, artistIds: c.artistIds })),
+    seedProfile: {
+      genres: [...seedGenreSet],
+      tags: [...seedTagSet],
+      hourDistribution: seedHourDist,
+      medianPopularity: seedMedianPop,
+    },
+    constraintsApplied,
+  };
+}
+
+/** Scores every track against the seeds. Nothing is cut to a set's worth. */
+export async function scoreLibrary(input: RankCandidatesInput): Promise<ScoreLibraryResult> {
+  const { rows, seedProfile } = await scoreAll(input);
+  return { scored: rows.map((r) => r.track), seedProfile };
+}
+
+export async function rankCandidates(input: RankCandidatesInput): Promise<RankCandidatesResult> {
+  const [durMin, durMax] = input.durationTargetMs ?? [DEFAULT_DURATION_MIN_MS, DEFAULT_DURATION_MAX_MS];
+  const { rows, seedProfile, constraintsApplied } = await scoreAll(input);
+  // This ranking treats "only these genres" as a hard limit, as it always has.
+  const scored = rows.filter((r) => r.track.inGenres);
+  type Scored = ScoredRow;
+
+  // ---------- Duration-targeted selection w/ anti-clumping ----------
+  const chosen: Scored[] = [];
+  let totalMs = 0;
+  const recentArtistIds: Set<string>[] = [];
+
+  function violatesAntiClump(candidateArtistIds: string[]): boolean {
+    const window = recentArtistIds.slice(-ANTI_CLUMP_WINDOW);
+    for (const set of window) {
+      for (const aid of candidateArtistIds) if (set.has(aid)) return true;
+    }
+    return false;
+  }
+
+  // First pass: strict score, strict anti-clumping.
+  for (const c of scored) {
+    const dur = c.track.durationMs;
+    if (totalMs + dur > durMax) continue;
+    if (violatesAntiClump(c.artistIds)) continue;
+    chosen.push(c);
+    recentArtistIds.push(new Set(c.artistIds));
+    totalMs += dur;
+    if (totalMs >= durMin) break;
+  }
+
+  // Second pass: if under the min, relax anti-clumping and keep filling.
+  if (totalMs < durMin) {
+    const chosenIds = new Set(chosen.map((c) => c.track.trackId));
+    for (const c of scored) {
+      if (chosenIds.has(c.track.trackId)) continue;
+      const dur = c.track.durationMs;
+      if (totalMs + dur > durMax) continue;
+      chosen.push(c);
+      totalMs += dur;
+      if (totalMs >= durMin) break;
+    }
+  }
+
+  // ---------- Sequencing ----------
+  // Opener: highest-scoring track with popularity >= median.
+  // Outro: 1-2 lowest-popularity tracks at the end.
+  // Middle: by score descending, with anti-clump preference.
+  function sequenceChosen(items: Scored[]): Scored[] {
+    if (items.length < 3) return [...items];
+    const pops = items.map((c) => c.track.popularity ?? 0);
+    const popMedian = median(pops);
+
+    const sortedByScore = [...items].sort((a, b) => b.score - a.score);
+    const opener =
+      sortedByScore.find((c) => (c.track.popularity ?? 0) >= popMedian) ??
+      sortedByScore[0];
+
+    const remaining = items.filter((c) => c.track.trackId !== opener.track.trackId);
+    remaining.sort((a, b) => (a.track.popularity ?? 0) - (b.track.popularity ?? 0));
+    const outroCount = Math.min(2, Math.max(1, Math.floor(items.length / 8)));
+    const outro = remaining.slice(0, outroCount);
+    const middle = remaining
+      .slice(outroCount)
+      .sort((a, b) => b.score - a.score);
+
+    return [opener, ...middle, ...outro];
+  }
+
+  const sequenced = sequenceChosen(chosen);
+
+  const toCandidate = ({ track }: Scored): CandidateTrack => {
+    const { genres: _genres, inGenres: _inGenres, played: _played, ...candidate } = track;
+    return candidate;
+  };
   const out: CandidateTrack[] = sequenced.map(toCandidate);
 
-  const chosenIdSet = new Set(chosen.map((c) => c.trackId));
+  const chosenIdSet = new Set(chosen.map((c) => c.track.trackId));
   const alternates: CandidateTrack[] = scored
-    .filter((c) => !chosenIdSet.has(c.trackId))
+    .filter((c) => !chosenIdSet.has(c.track.trackId))
     .slice(0, Math.max(0, input.alternatesCount ?? 0))
     .map(toCandidate);
 
@@ -450,12 +511,7 @@ export async function rankCandidates(input: RankCandidatesInput): Promise<RankCa
     meta: {
       candidatePoolSize: scored.length,
       constraintsApplied,
-      seedProfile: {
-        genres: [...seedGenreSet],
-        tags: [...seedTagSet],
-        hourDistribution: seedHourDist,
-        medianPopularity: seedMedianPop,
-      },
+      seedProfile,
     },
   };
 }
