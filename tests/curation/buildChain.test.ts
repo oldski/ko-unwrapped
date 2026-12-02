@@ -124,6 +124,31 @@ describe('buildChain', () => {
     expect(r.trackIds.length).toBeGreaterThan(2);
   });
 
+  it('places a pick that has a tempo but no key where its tempo fits', () => {
+    const r = buildChain({
+      picks: [t('p1', 120, '8A'), t('half', 140, null)],
+      pool: [...same('x', 5), t('z126', 126, '8A'), t('z133', 133, '8A')],
+      durationMs: [16 * MIN, 20 * MIN],
+      newShare: 0,
+    });
+    // The tempo ramp leads to it: it sits beside the 133, not beside a 120.
+    const s = r.trackIds.join(',');
+    expect(s.includes('z126,z133,half') || s.includes('half,z133,z126')).toBe(true);
+    expect(r.clashes).toBe(0);
+  });
+
+  it('bridges picks far apart in tempo through up to six tracks', () => {
+    const ramp = [105.5, 111.3, 117.4, 123.9, 130.7, 137.9].map((bpm, i) => t(`r${i}`, bpm, '8A'));
+    const r = buildChain({
+      picks: [t('slow', 100, '8A'), t('fast', 140, '8A')],
+      pool: ramp,
+      durationMs: [32 * MIN, 36 * MIN],
+      newShare: 0,
+    });
+    expect(r.clashes).toBe(0);
+    expect(r.trackIds).toHaveLength(8);
+  });
+
   it('lands in the duration window', () => {
     const picks = [t('p1', 120, '8A')];
     const pool = same('x', 40);

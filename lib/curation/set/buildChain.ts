@@ -36,7 +36,7 @@ export interface ChainResult {
 }
 
 const KEY = /^([1-9]|1[0-2])([AB])$/;
-const MAX_BRIDGE = 4; // tracks between two picks
+const MAX_BRIDGE = 6; // tracks between two picks
 const MAX_PERMUTED_PICKS = 6;
 const ORDERS_TRIED = 3;
 
@@ -45,7 +45,7 @@ const NEW_BONUS = 0.1;
 const ARTIST_PENALTY = 0.3;
 const ARTIST_WINDOW = 3;
 const ENERGY_BONUS = 0.03;
-const CLEAN_BONUS = 0.02;
+const CLEAN_BONUS = 0.08; // per side: a clean join is worth giving up some vibe score for
 
 function hasData(t: ChainTrack): boolean {
   return t.bpm != null && t.bpm > 0 && !!t.camelotKey && KEY.test(t.camelotKey);
@@ -58,10 +58,26 @@ export function mixes(a: ChainTrack, b: ChainTrack): boolean {
   return rating === 'clean' || rating === 'lift';
 }
 
-// A tempo change reads slightly differently in each direction (+6.2% one way
-// is -5.8% the other). Requiring both lets the chain be reversed safely.
+const validKey = (t: ChainTrack) => !!t.camelotKey && KEY.test(t.camelotKey);
+const validTempo = (t: ChainTrack) => t.bpm != null && t.bpm > 0;
+
+/** A pick with a tempo or a key can still be placed by the one it has. */
+function hasSomeData(t: ChainTrack): boolean {
+  return validKey(t) || validTempo(t);
+}
+
+function ratesWell(a: ChainTrack, b: ChainTrack): boolean {
+  const rating = rateJoin(a, b).rating;
+  return rating === 'clean' || rating === 'lift';
+}
+
+// What the builder asks of two neighbours. A tempo change reads slightly
+// differently in each direction (+6.2% one way is -5.8% the other), so both
+// are required: the chain can then be reversed safely. Pool tracks always
+// have tempo and key. A pick may have only one, and is then judged by it,
+// the same way the set view will rate that transition.
 function mixesBothWays(a: ChainTrack, b: ChainTrack): boolean {
-  return mixes(a, b) && mixes(b, a);
+  return ratesWell(a, b) && ratesWell(b, a);
 }
 
 /** The keys a key can run into without clashing: itself, one step either way, and the other letter. */
@@ -81,7 +97,10 @@ function tempoNear(a: number, b: number): boolean {
 }
 
 export interface MixIndex {
-  /** Tracks in the index that mix with t both ways, best first. Never t itself. */
+  /**
+   * Tracks in the index that mix with t both ways, best first. Never t itself.
+   * Indexed tracks must have tempo and key; t may have only one of them.
+   */
   neighbours(t: ChainTrack): ChainTrack[];
   neighbourIds(t: ChainTrack): Set<string>;
 }
@@ -103,11 +122,14 @@ export function createMixIndex(tracks: ChainTrack[]): MixIndex {
     const cached = lists.get(t.trackId);
     if (cached) return cached;
     const out: ChainTrack[] = [];
-    if (hasData(t)) {
-      for (const key of compatibleKeys(t.camelotKey!)) {
+    if (hasSomeData(t)) {
+      // Without a key every bucket is a candidate; without a tempo, every tempo.
+      const keys = validKey(t) ? compatibleKeys(t.camelotKey!) : [...buckets.keys()];
+      const tempo = validTempo(t) ? t.bpm! : null;
+      for (const key of keys) {
         for (const other of buckets.get(key) ?? []) {
           if (other.trackId === t.trackId) continue;
-          if (!tempoNear(t.bpm!, other.bpm!)) continue;
+          if (tempo !== null && !tempoNear(tempo, other.bpm!)) continue;
           if (mixesBothWays(t, other)) out.push(other);
         }
       }
@@ -156,8 +178,10 @@ export function buildChain(input: ChainInput): ChainResult {
 
   const picks = dedupe(input.picks);
   const pickIds = new Set(picks.map((p) => p.trackId));
-  const dataPicks = picks.filter(hasData);
-  const blankPicks = picks.filter((p) => !hasData(p));
+  // Picks with a tempo or a key are placed by it. Picks with neither cannot
+  // be judged against anything, so they open the set.
+  const dataPicks = picks.filter(hasSomeData);
+  const blankPicks = picks.filter((p) => !hasSomeData(p));
   const picksMs = picks.reduce((s, p) => s + p.durationMs, 0);
 
   const usable = dedupe(input.pool)

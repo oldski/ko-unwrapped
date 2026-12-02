@@ -34,12 +34,16 @@ export interface DirectorSet {
 }
 
 export interface AgentTrack extends Omit<PoolTrack, 'source'> {
-  source: 'library' | 'discovery';
+  source: 'library' | 'discovery'; // discovery: never played, "new to you"
   placementNote: string;
   reasons: string[];
+  genres: string[];
+  /** Chosen from outside "only these genres" because nothing inside them mixed here. */
+  outsideGenres: boolean;
 }
 
 export interface AgentGenerateResult {
+  /** 'fallback': the notes and title could not be written. The set itself is the same either way. */
   mode: 'agent' | 'fallback';
   tracks: AgentTrack[];
   transitions: { fromIndex: number; note: string }[];
@@ -49,6 +53,8 @@ export interface AgentGenerateResult {
   meta: {
     poolSize: number;
     discoveredCount: number;
+    /** Transitions in the built order that still clash. */
+    clashes: number;
     fallbackReason?: string;
   };
 }
