@@ -61,6 +61,8 @@ export interface CurateState {
   canSmooth: boolean;
   undo: Undo | null;
   startOver: () => void;
+  /** What a search for fixes needs to know about the page: the picks, the set, what was removed, the shape. */
+  fixContext: { seedTrackIds: string[]; setTrackIds: string[]; excludeTrackIds: string[]; filters: Filters };
 }
 
 export const spotifyKey = (spotifyTrackId: string) => `spotify:${spotifyTrackId}`;
@@ -365,22 +367,39 @@ export function useCurateState(): CurateState {
     (index: number, track: SetTrack) => {
       const outgoing = set[index];
       if (!outgoing) return;
-      // The track that leaves stays on hand as a spare, so a swap can be reversed.
-      setAlternates((alts) =>
-        alts.some((a) => a.trackId === outgoing.trackId) ? alts : [...alts, outgoing]
+      const before = set;
+      const wasEdited = edited;
+      changeSet(
+        set.map((t, i) => (i === index ? track : t)),
+        {
+          label: `Replaced ${outgoing.trackName} with ${track.trackName}.`,
+          run: () => {
+            setSet(before);
+            setEdited(wasEdited);
+            setUndo(null);
+          },
+        }
       );
-      changeSet(set.map((t, i) => (i === index ? track : t)));
     },
-    [set, changeSet]
+    [set, edited, changeSet]
   );
 
   const insertAt = useCallback(
     (index: number, track: SetTrack) => {
       if (set.some((t) => t.trackId === track.trackId)) return;
       const at = Math.max(0, Math.min(set.length, index));
-      changeSet([...set.slice(0, at), track, ...set.slice(at)]);
+      const before = set;
+      const wasEdited = edited;
+      changeSet([...set.slice(0, at), track, ...set.slice(at)], {
+        label: `Added ${track.trackName}.`,
+        run: () => {
+          setSet(before);
+          setEdited(wasEdited);
+          setUndo(null);
+        },
+      });
     },
-    [set, changeSet]
+    [set, edited, changeSet]
   );
 
   const smoothed = useMemo(() => smoothTransitions(set), [set]);
@@ -399,6 +418,16 @@ export function useCurateState(): CurateState {
       },
     });
   }, [canSmooth, set, smoothed, edited, changeSet]);
+
+  const fixContext = useMemo(
+    () => ({
+      seedTrackIds: seeds.filter((s) => !s.pending).map((s) => s.trackId),
+      setTrackIds: set.map((t) => t.trackId),
+      excludeTrackIds: excluded,
+      filters,
+    }),
+    [seeds, set, excluded, filters]
+  );
 
   const startOver = useCallback(() => {
     generation.current += 1;
@@ -454,5 +483,6 @@ export function useCurateState(): CurateState {
     canSmooth,
     undo,
     startOver,
+    fixContext,
   };
 }

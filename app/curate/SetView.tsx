@@ -2,10 +2,10 @@
 
 import { Fragment, useRef, useState } from 'react';
 import { countJoins, rateJoin } from '@/lib/curation/mix/rateJoin';
-import { suggestSwaps } from '@/lib/curation/mix/suggestFixes';
 import { pairKey } from '@/lib/curation/set/transitionNotes';
 import { useSequentialRamp } from '@/hooks/useChartPalette';
 import type { CurateState } from './useCurateState';
+import { useFixSuggestions } from './useFixSuggestions';
 import { useIsDesktop } from './useIsDesktop';
 import FixPanel, { RATING_TEXT } from './FixPanel';
 import JoinLine from './JoinLine';
@@ -22,7 +22,7 @@ import { BUTTON_PRIMARY, BUTTON_QUIET, FOCUS } from './ui';
  * set used to be are kept as a strip, for the shape of the whole.
  */
 export default function SetView({ state, onPush }: { state: CurateState; onPush: () => void }) {
-  const { set, alternates, notes } = state;
+  const { set, notes } = state;
   const isDesktop = useIsDesktop();
   const ramp = useSequentialRamp(5);
 
@@ -34,6 +34,18 @@ export default function SetView({ state, onPush }: { state: CurateState; onPush:
   const [openFix, setOpenFix] = useState<string | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const rows = useRef(new Map<string, HTMLLIElement>());
+
+  // Replacements for the one row being swapped, from the whole library.
+  const swapIndex = swappingId ? set.findIndex((t) => t.trackId === swappingId) : -1;
+  const swapState = useFixSuggestions(
+    {
+      prevId: set[swapIndex - 1]?.trackId ?? null,
+      nextId: set[swapIndex + 1]?.trackId ?? null,
+      strict: false,
+      enabled: swapIndex >= 0,
+    },
+    state
+  );
 
   if (set.length === 0) {
     return (
@@ -149,7 +161,7 @@ export default function SetView({ state, onPush }: { state: CurateState; onPush:
                 }}
                 swapping={swappingId === t.trackId}
                 onToggleSwap={() => setSwappingId(swappingId === t.trackId ? null : t.trackId)}
-                swaps={swappingId === t.trackId ? suggestSwaps(set, i, alternates) : []}
+                swapState={swapState}
                 onSwap={(replacement) => {
                   state.replace(i, replacement);
                   setOpenId(replacement.trackId);
@@ -188,7 +200,7 @@ export default function SetView({ state, onPush }: { state: CurateState; onPush:
                       <FixPanel
                         set={set}
                         joinIndex={i}
-                        spares={alternates}
+                        state={state}
                         onReplace={(index, track) => {
                           state.replace(index, track);
                           setOpenFix(null);

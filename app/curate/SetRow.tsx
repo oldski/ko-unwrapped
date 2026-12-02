@@ -1,6 +1,6 @@
 'use client';
 
-import type { Suggestion } from '@/lib/curation/mix/suggestFixes';
+import type { FixSuggestions } from './useFixSuggestions';
 import type { SetTrack } from './types';
 import { SuggestionList } from './FixPanel';
 import { FOCUS, chip } from './ui';
@@ -29,7 +29,7 @@ export default function SetRow({
   onRemove,
   swapping,
   onToggleSwap,
-  swaps,
+  swapState,
   onSwap,
   drag,
   rowRef,
@@ -44,7 +44,8 @@ export default function SetRow({
   onRemove: () => void;
   swapping: boolean;
   onToggleSwap: () => void;
-  swaps: Suggestion<SetTrack>[];
+  /** Library tracks that could take this one's place, with how each would mix. */
+  swapState: FixSuggestions;
   onSwap: (t: SetTrack) => void;
   /** Present on wide screens only. */
   drag?: { onStart: () => void; onDrop: () => void; active: boolean };
@@ -123,9 +124,9 @@ export default function SetRow({
           {swapping && (
             <div className="mt-2 border-t border-[var(--line)] pt-2">
               <SuggestionList
-                items={swaps}
+                source={swapState}
                 onChoose={onSwap}
-                emptyText="No spare tracks left. Rebuild the set."
+                emptyText="Nothing else in your library fits the shape you set."
               />
             </div>
           )}

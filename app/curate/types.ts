@@ -42,6 +42,10 @@ export interface SetTrack {
   energy: number;
   source: 'library' | 'discovery';
   placementNote: string;
+  /** Genres of the track's artists. Missing on sets saved before genres reached the page. */
+  genres?: string[];
+  /** Chosen from outside "only these genres" because nothing inside them mixed here. */
+  outsideGenres?: boolean;
 }
 
 export interface Transition {
