@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { suggestGenres, type GenreCount } from '@/lib/curation/set/picksGenres';
+import { chooseGenre, suggestGenres, type GenreCount } from '@/lib/curation/set/picksGenres';
 import type { Filters } from './types';
 import { useGenres } from './useGenres';
 import { BUTTON_PRIMARY, FOCUS, chip } from './ui';
@@ -87,9 +87,8 @@ function GenreField({
     const typed = raw.trim().toLowerCase();
     if (!typed) return;
     if (all === null) return add(typed); // the list could not be loaded: take the text as typed
-    const matches = suggestGenres(all, typed, values);
-    const choice = matches.find((g) => g.genre.toLowerCase() === typed) ?? matches[0];
-    if (choice) add(choice.genre);
+    const choice = chooseGenre(all, typed, values);
+    if (choice) add(choice);
   };
 
   return (

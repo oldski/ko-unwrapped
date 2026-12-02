@@ -189,6 +189,32 @@ describe('buildChain', () => {
     expect(r.clashes).toBe(0);
   });
 
+  it('steps outside the genres early when the inside route would leave a later pair clashing', () => {
+    // Inside the genres each pair of picks is three tracks apart; outside
+    // them, two. There is room for four. Taking the inside route for the
+    // first pair leaves too little for the second, whichever comes first.
+    const r = buildChain({
+      picks: [t('p1', 100, '8A'), t('p2', 118, '8A'), t('p3', 139.2, '8A')],
+      pool: [
+        t('in104', 104.5, '8A'),
+        t('in109', 109, '8A'),
+        t('in113', 113.5, '8A'),
+        t('in123', 123.3, '8A'),
+        t('in128', 128.6, '8A'),
+        t('in133', 133.9, '8A'),
+        t('out105', 105.7, '8A', { inGenres: false }),
+        t('out111', 111.7, '8A', { inGenres: false }),
+        t('out124', 124.7, '8A', { inGenres: false }),
+        t('out131', 131.8, '8A', { inGenres: false }),
+      ],
+      durationMs: [24 * MIN, 28 * MIN],
+      newShare: 0,
+    });
+    expect(r.clashes).toBe(0);
+    expect([...r.outsideGenreIds].sort()).toEqual(['out105', 'out111', 'out124', 'out131']);
+    for (const id of ['p1', 'p2', 'p3']) expect(r.trackIds).toContain(id);
+  });
+
   it('never lists a pick as outside the genres', () => {
     const r = buildChain({
       picks: [t('p1', 120, '8A', { inGenres: false })],

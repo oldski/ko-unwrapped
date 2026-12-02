@@ -21,8 +21,13 @@ Write:
 Use each track's id exactly as given.`;
 
 /** Notes and a title for a set that is already built. Never changes the set. */
-export async function annotateSet(args: { seeds: PoolTrack[]; ordered: PoolTrack[] }): Promise<SetAnnotations> {
-  const { seeds, ordered } = args;
+export async function annotateSet(args: {
+  seeds: PoolTrack[];
+  ordered: PoolTrack[];
+  /** Give up after this long. The caller already has the set and must not lose it waiting. */
+  timeoutMs: number;
+}): Promise<SetAnnotations> {
+  const { seeds, ordered, timeoutMs } = args;
   const client = getClient();
 
   const lines = ordered
@@ -74,7 +79,7 @@ ${lines}`;
         },
       },
     },
-  });
+  }, { timeout: timeoutMs, maxRetries: 0 });
 
   if (response.stop_reason !== 'end_turn') {
     throw new Error(`annotation stopped early: ${response.stop_reason}`);

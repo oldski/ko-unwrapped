@@ -230,7 +230,7 @@ export function buildChain(input: ChainInput): ChainResult {
   }
 
   /** Tracks to put between a and b: [] when they mix directly, null when nothing connects them. */
-  function bridge(a: ChainTrack, b: ChainTrack, limits: Limits): ChainTrack[] | null {
+  function bridge(a: ChainTrack, b: ChainTrack, limits: Limits, insideFirst = true): ChainTrack[] | null {
     if (mixesBothWays(a, b)) return [];
     if (limits.msLeft <= 0) return null;
     const fits = (path: ChainTrack[] | null) =>
@@ -238,7 +238,7 @@ export function buildChain(input: ChainInput): ChainResult {
       path.reduce((s, t) => s + t.durationMs, 0) <= limits.msLeft &&
       path.filter((t) => t.isNew).length <= limits.newLeft;
     // Inside the genres first; outside only when that finds nothing.
-    for (const insideOnly of [true, false]) {
+    for (const insideOnly of insideFirst ? [true, false] : [false]) {
       const base = (t: ChainTrack) => !limits.used.has(t.trackId) && (!insideOnly || t.inGenres);
       const any = limits.newLeft > 0 ? search(a, b, base) : null;
       if (fits(any)) return any;
@@ -253,7 +253,7 @@ export function buildChain(input: ChainInput): ChainResult {
     cost: Cost;
   }
 
-  function realize(order: ChainTrack[]): Run {
+  function realize(order: ChainTrack[], insideFirst: boolean): Run {
     const used = new Set<string>();
     const chain: ChainTrack[] = [];
     let ms = picksMs;
@@ -262,7 +262,7 @@ export function buildChain(input: ChainInput): ChainResult {
     let outside = 0;
     order.forEach((pick, i) => {
       if (i > 0) {
-        const path = bridge(order[i - 1], pick, { used, msLeft: maxMs - ms, newLeft: newBudget - fresh });
+        const path = bridge(order[i - 1], pick, { used, msLeft: maxMs - ms, newLeft: newBudget - fresh }, insideFirst);
         if (path === null) clashes++;
         for (const t of path ?? []) {
           used.add(t.trackId);
@@ -328,7 +328,14 @@ export function buildChain(input: ChainInput): ChainResult {
 
   let best: Run | null = null;
   for (const order of orders) {
-    const run = realize(order);
+    let run = realize(order, true);
+    if (run.cost[0] > 0) {
+      // An inside-genre bridge can be the long way round and use up the
+      // length a later pair needed. Genres give way before a clash does, so
+      // try again taking the shortest bridge from the whole pool.
+      const direct = realize(order, false);
+      if (compareCost(direct.cost, run.cost) < 0) run = direct;
+    }
     if (!best || compareCost(run.cost, best.cost) < 0) best = run;
   }
   const chain = best ? best.chain : [];

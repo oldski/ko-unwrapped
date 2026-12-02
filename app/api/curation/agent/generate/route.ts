@@ -11,6 +11,7 @@ import { proposeDiscovery } from '@/lib/curation/agent/proposeDiscovery';
 import { resolveProposals, type ProposedTrack } from '@/lib/curation/agent/resolveTracks';
 import { similarForSeeds } from '@/lib/curation/agent/lastfm';
 import { annotateSet } from '@/lib/curation/agent/director';
+import { notesBudgetMs } from '@/lib/curation/agent/notesBudget';
 import type { SetAnnotations } from '@/lib/curation/agent/validateAnnotations';
 import { buildChain } from '@/lib/curation/set/buildChain';
 import { toChainInput } from '@/lib/curation/set/toChainInput';
@@ -70,6 +71,7 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
+  const startedAt = Date.now();
   try {
     const body = await request.json();
     if (!isStringArray(body?.seedTrackIds) || body.seedTrackIds.length === 0) {
@@ -168,7 +170,11 @@ export async function POST(request: Request) {
     let notes: SetAnnotations = { placementNotes: {}, transitions: [], narrative: '', title: '' };
     let fallbackReason: string | undefined;
     try {
-      notes = await annotateSet({ seeds, ordered });
+      // The notes get what is left of the request and no more: a slow or
+      // stalled reply must not cost the set that is already built.
+      const timeoutMs = notesBudgetMs(Date.now() - startedAt, maxDuration * 1000);
+      if (timeoutMs === 0) throw new Error('no time left for notes');
+      notes = await annotateSet({ seeds, ordered, timeoutMs });
     } catch (err: any) {
       console.error('❌ annotation failed, returning the set without notes:', err);
       fallbackReason = err?.message ?? 'annotation failed';

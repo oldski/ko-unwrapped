@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { followPicks, picksGenres, suggestGenres } from '@/lib/curation/set/picksGenres';
+import { chooseGenre, followPicks, picksGenres, suggestGenres } from '@/lib/curation/set/picksGenres';
 import { DEFAULT_FILTERS } from '@/app/curate/types';
 
 describe('picksGenres', () => {
@@ -58,5 +58,26 @@ describe('suggestGenres', () => {
   });
   it('honours the limit', () => {
     expect(suggestGenres(all, 'house', [], 2)).toHaveLength(2);
+  });
+});
+
+describe('chooseGenre', () => {
+  const all = [
+    { genre: 'house', tracks: 205 },
+    { genre: 'melodic house', tracks: 326 },
+    { genre: 'deep house', tracks: 90 },
+  ];
+  it('takes the exact genre over a bigger one that only contains the text', () => {
+    expect(chooseGenre(all, 'House ', [])).toBe('house');
+  });
+  it('takes the best match for a partial name', () => {
+    expect(chooseGenre(all, 'hou', [])).toBe('melodic house');
+  });
+  it('adds nothing when the typed genre is already chosen', () => {
+    expect(chooseGenre(all, 'house', ['house'])).toBeNull();
+  });
+  it('adds nothing for blank text or text that matches no genre', () => {
+    expect(chooseGenre(all, ' ', [])).toBeNull();
+    expect(chooseGenre(all, 'polka', [])).toBeNull();
   });
 });

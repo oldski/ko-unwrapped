@@ -23,6 +23,19 @@ export function followPicks(filters: Filters, picks: Pick[]): Filters {
   return same ? filters : { ...filters, genreAllow: next };
 }
 
+/**
+ * The genre to add for what was typed: the genre with exactly that name, or
+ * else the best match. Null when the text is blank, matches nothing, or names
+ * a genre that is already chosen (typing "house" again must not add "deep house").
+ */
+export function chooseGenre(all: GenreCount[], text: string, chosen: string[]): string | null {
+  const typed = text.trim().toLowerCase();
+  if (!typed) return null;
+  if (chosen.some((g) => g.toLowerCase() === typed)) return null;
+  const matches = suggestGenres(all, typed, chosen, all.length);
+  return (matches.find((g) => g.genre.toLowerCase() === typed) ?? matches[0])?.genre ?? null;
+}
+
 export interface GenreCount {
   genre: string;
   tracks: number;

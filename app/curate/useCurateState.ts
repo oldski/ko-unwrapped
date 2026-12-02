@@ -5,6 +5,7 @@ import { energyFromTags } from '@/lib/curation/energy';
 import { smoothTransitions } from '@/lib/curation/smoothTransitions';
 import { keyNotesByPair } from '@/lib/curation/set/transitionNotes';
 import { followPicks } from '@/lib/curation/set/picksGenres';
+import { worthSmoothing } from '@/lib/curation/set/worthSmoothing';
 import { clearSavedState, readSavedState, writeSavedState } from './savedState';
 import type { Filters, Preset, Seed, SetTrack, SpotifyHit, TrackHit } from './types';
 import { DEFAULT_FILTERS } from './types';
@@ -70,9 +71,6 @@ export const spotifyKey = (spotifyTrackId: string) => `spotify:${spotifyTrackId}
 function toLogin() {
   window.location.href = '/api/auth/login';
 }
-
-const sameOrder = (a: SetTrack[], b: SetTrack[]) =>
-  a.length === b.length && a.every((t, i) => t.trackId === b[i].trackId);
 
 export function useCurateState(): CurateState {
   const [seeds, setSeeds] = useState<Seed[]>([]);
@@ -436,7 +434,9 @@ export function useCurateState(): CurateState {
   );
 
   const smoothed = useMemo(() => smoothTransitions(set), [set]);
-  const canSmooth = set.length > 3 && !sameOrder(smoothed, set);
+  // Offered only when it would leave fewer clashes: on a set built to mix,
+  // smoothing for energy would undo transitions the build made on purpose.
+  const canSmooth = set.length > 3 && worthSmoothing(set, smoothed);
 
   const smooth = useCallback(() => {
     if (!canSmooth) return;
