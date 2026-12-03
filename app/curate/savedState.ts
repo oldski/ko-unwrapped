@@ -4,13 +4,14 @@ import { DEFAULT_FILTERS, type Filters, type Preset, type SetTrack, type TrackHi
 // then ignored rather than half-read.
 export const SAVED_STATE_KEY = 'curate:v1';
 
+// Fields a newer page no longer keeps (the spare tracks an older build
+// returned, for one) are left behind on read.
 export interface SavedState {
   version: 1;
   seeds: TrackHit[];
   filters: Filters;
   preset: Preset;
   set: SetTrack[];
-  alternates: SetTrack[];
   excluded: string[];
   notes: Record<string, string>;
   narrative: string;
@@ -19,6 +20,23 @@ export interface SavedState {
 }
 
 const PRESETS: Preset[] = ['familiar', 'balanced', 'adventurous'];
+
+const textList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+function parseFilters(raw: unknown): Filters {
+  const saved = typeof raw === 'object' && raw ? (raw as Partial<Filters>) : {};
+  const genreAllow = textList(saved.genreAllow);
+  return {
+    ...DEFAULT_FILTERS,
+    ...saved,
+    genreAllow,
+    genreDeny: textList(saved.genreDeny),
+    // A state saved before the list could follow the picks has no flag. A
+    // list someone typed is theirs to keep; an empty one was only ever the
+    // old default, so it may start following.
+    genreAllowAuto: typeof saved.genreAllowAuto === 'boolean' ? saved.genreAllowAuto : genreAllow.length === 0,
+  };
+}
 
 export function parseSavedState(raw: string | null): SavedState | null {
   if (!raw) return null;
@@ -34,9 +52,8 @@ export function parseSavedState(raw: string | null): SavedState | null {
     version: 1,
     seeds: data.seeds,
     set: data.set,
-    filters: { ...DEFAULT_FILTERS, ...(typeof data.filters === 'object' && data.filters ? data.filters : {}) },
+    filters: parseFilters(data.filters),
     preset: PRESETS.includes(data.preset) ? data.preset : 'balanced',
-    alternates: Array.isArray(data.alternates) ? data.alternates : [],
     excluded: Array.isArray(data.excluded) ? data.excluded : [],
     notes: data.notes && typeof data.notes === 'object' ? data.notes : {},
     narrative: typeof data.narrative === 'string' ? data.narrative : '',

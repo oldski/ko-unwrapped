@@ -35,7 +35,18 @@ export async function fetchTrackHits(
           order by vt.tag
           limit 3
         ) x
-      ) as "tags"
+      ) as "tags",
+      (
+        select coalesce(array_agg(x.genre), '{}')
+        from (
+          select distinct g.genre
+          from track_artists ta3
+          join artist_genres ag on ag.artist_id = ta3.artist_id
+          cross join lateral unnest(ag.genres) as g(genre)
+          where ta3.track_id = t.id
+          order by g.genre
+        ) x
+      ) as "genres"
     from tracks t
     join track_artists ta on ta.track_id = t.id
     join artists a on a.id = ta.artist_id
@@ -58,6 +69,7 @@ export async function fetchTrackHits(
     bpm: r.bpm ?? null,
     camelotKey: r.camelotKey ?? null,
     tags: r.tags ?? [],
+    genres: r.genres ?? [],
   }));
 }
 

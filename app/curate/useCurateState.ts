@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { energyFromTags } from '@/lib/curation/energy';
 import { smoothTransitions } from '@/lib/curation/smoothTransitions';
 import { keyNotesByPair } from '@/lib/curation/set/transitionNotes';
+import { followPicks } from '@/lib/curation/set/picksGenres';
+import { worthSmoothing } from '@/lib/curation/set/worthSmoothing';
 import { clearSavedState, readSavedState, writeSavedState } from './savedState';
 import type { Filters, Preset, Seed, SetTrack, SpotifyHit, TrackHit } from './types';
 import { DEFAULT_FILTERS } from './types';
@@ -40,8 +42,7 @@ export interface CurateState {
   setPreset: (p: Preset) => void;
 
   set: SetTrack[];
-  alternates: SetTrack[];
-  /** Director's transition notes, keyed by pairKey(fromId, toId). */
+  /** Transition notes, keyed by pairKey(fromId, toId). */
   notes: Record<string, string>;
   narrative: string;
   title: string;
@@ -61,6 +62,8 @@ export interface CurateState {
   canSmooth: boolean;
   undo: Undo | null;
   startOver: () => void;
+  /** What a search for fixes needs to know about the page: the picks, the set, what was removed, the shape. */
+  fixContext: { seedTrackIds: string[]; setTrackIds: string[]; excludeTrackIds: string[]; filters: Filters };
 }
 
 export const spotifyKey = (spotifyTrackId: string) => `spotify:${spotifyTrackId}`;
@@ -69,9 +72,6 @@ function toLogin() {
   window.location.href = '/api/auth/login';
 }
 
-const sameOrder = (a: SetTrack[], b: SetTrack[]) =>
-  a.length === b.length && a.every((t, i) => t.trackId === b[i].trackId);
-
 export function useCurateState(): CurateState {
   const [seeds, setSeeds] = useState<Seed[]>([]);
   const [failedImports, setFailedImports] = useState<Set<string>>(new Set());
@@ -79,7 +79,6 @@ export function useCurateState(): CurateState {
   const [preset, setPreset] = useState<Preset>('balanced');
 
   const [set, setSet] = useState<SetTrack[]>([]);
-  const [alternates, setAlternates] = useState<SetTrack[]>([]);
   const [excluded, setExcluded] = useState<string[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [narrative, setNarrative] = useState('');
@@ -105,7 +104,6 @@ export function useCurateState(): CurateState {
       setFilters(saved.filters);
       setPreset(saved.preset);
       setSet(saved.set);
-      setAlternates(saved.alternates);
       setExcluded(saved.excluded);
       setNotes(saved.notes);
       setNarrative(saved.narrative);
@@ -123,14 +121,52 @@ export function useCurateState(): CurateState {
       filters,
       preset,
       set,
-      alternates,
       excluded,
       notes,
       narrative,
       title,
       edited,
     });
-  }, [hydrated, seeds, filters, preset, set, alternates, excluded, notes, narrative, title, edited]);
+  }, [hydrated, seeds, filters, preset, set, excluded, notes, narrative, title, edited]);
+
+  /*
+   * "Only these genres" follows the picks until it is edited by hand:
+   * adding a pick adds its genres, removing one removes the genres no other
+   * pick has.
+   */
+  useEffect(() => {
+    if (!hydrated) return;
+    setFilters((f) => followPicks(f, seeds));
+  }, [hydrated, seeds, filters.genreAllowAuto]);
+
+  // Picks saved before genres reached the page are looked up once, so the
+  // genre list can follow them too.
+  useEffect(() => {
+    if (!hydrated) return;
+    const missing = seeds.filter((s) => !s.pending && s.genres === undefined).map((s) => s.trackId);
+    if (missing.length === 0) return;
+    let gone = false;
+    fetch(`/api/curation/tracks?ids=${encodeURIComponent(missing.join(','))}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (gone || !data?.success) return;
+        const found = new Map<string, string[]>(
+          (data.tracks as TrackHit[]).map((t) => [t.trackId, t.genres ?? []])
+        );
+        // Every pick asked about gets an answer, so this never asks twice.
+        setSeeds((prev) =>
+          prev.map((s) =>
+            missing.includes(s.trackId) && s.genres === undefined
+              ? { ...s, genres: found.get(s.trackId) ?? [] }
+              : s
+          )
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [hydrated, seeds]);
 
   /* ---------------------------------------------------------------- seeds */
 
@@ -264,7 +300,7 @@ export function useCurateState(): CurateState {
     setError(null);
     setFallbackNotice(null);
     setProgressStage('Finding candidates…');
-    const stages = ['Discovering new music…', 'Sequencing the set…'];
+    const stages = ['Discovering new music…', 'Building a run that mixes…'];
     const timers = stages.map((s, i) =>
       setTimeout(() => !stale() && setProgressStage(s), 4000 * (i + 1))
     );
@@ -293,25 +329,22 @@ export function useCurateState(): CurateState {
         ...t,
         energy: energyFromTags(t.tags),
       });
-      const sequenced: SetTrack[] = data.tracks.map(withEnergy);
       /*
-       * The director's notes describe pairs in the order it returned. They
-       * are keyed by pair before the set is reordered, so a note only ever
-       * shows between the two tracks it was written about.
+       * The order arrives already built for mixing: the tracks were chosen
+       * so each runs into the next. It is shown as it came. Reordering it
+       * here could only break transitions the build made on purpose.
        */
-      setNotes(keyNotesByPair(sequenced.map((t) => t.trackId), data.transitions ?? []));
-      /*
-       * Smoothed is the default, not an option you have to find. This is a
-       * mixing tool: the order that mixes is the answer.
-       */
-      setSet(smoothTransitions(sequenced));
-      setAlternates((data.alternates ?? []).map(withEnergy));
+      const built: SetTrack[] = data.tracks.map(withEnergy);
+      // Notes are keyed by pair, so a note only ever shows between the two
+      // tracks it was written about, however the set is edited later.
+      setNotes(keyNotesByPair(built.map((t) => t.trackId), data.transitions ?? []));
+      setSet(built);
       setNarrative(data.narrative ?? '');
       setTitle(data.title ?? '');
       setEdited(false);
       setUndo(null);
       if (data.mode === 'fallback') {
-        setFallbackNotice('The set director was unavailable, so this set was sequenced the classic way.');
+        setFallbackNotice('The notes and title could not be written. The set itself is not affected.');
       }
     } catch (e: any) {
       if (!stale()) setError(e.message);
@@ -365,26 +398,45 @@ export function useCurateState(): CurateState {
     (index: number, track: SetTrack) => {
       const outgoing = set[index];
       if (!outgoing) return;
-      // The track that leaves stays on hand as a spare, so a swap can be reversed.
-      setAlternates((alts) =>
-        alts.some((a) => a.trackId === outgoing.trackId) ? alts : [...alts, outgoing]
+      const before = set;
+      const wasEdited = edited;
+      changeSet(
+        set.map((t, i) => (i === index ? track : t)),
+        {
+          label: `Replaced ${outgoing.trackName} with ${track.trackName}.`,
+          run: () => {
+            setSet(before);
+            setEdited(wasEdited);
+            setUndo(null);
+          },
+        }
       );
-      changeSet(set.map((t, i) => (i === index ? track : t)));
     },
-    [set, changeSet]
+    [set, edited, changeSet]
   );
 
   const insertAt = useCallback(
     (index: number, track: SetTrack) => {
       if (set.some((t) => t.trackId === track.trackId)) return;
       const at = Math.max(0, Math.min(set.length, index));
-      changeSet([...set.slice(0, at), track, ...set.slice(at)]);
+      const before = set;
+      const wasEdited = edited;
+      changeSet([...set.slice(0, at), track, ...set.slice(at)], {
+        label: `Added ${track.trackName}.`,
+        run: () => {
+          setSet(before);
+          setEdited(wasEdited);
+          setUndo(null);
+        },
+      });
     },
-    [set, changeSet]
+    [set, edited, changeSet]
   );
 
   const smoothed = useMemo(() => smoothTransitions(set), [set]);
-  const canSmooth = set.length > 3 && !sameOrder(smoothed, set);
+  // Offered only when it would leave fewer clashes: on a set built to mix,
+  // smoothing for energy would undo transitions the build made on purpose.
+  const canSmooth = set.length > 3 && worthSmoothing(set, smoothed);
 
   const smooth = useCallback(() => {
     if (!canSmooth) return;
@@ -400,6 +452,16 @@ export function useCurateState(): CurateState {
     });
   }, [canSmooth, set, smoothed, edited, changeSet]);
 
+  const fixContext = useMemo(
+    () => ({
+      seedTrackIds: seeds.filter((s) => !s.pending).map((s) => s.trackId),
+      setTrackIds: set.map((t) => t.trackId),
+      excludeTrackIds: excluded,
+      filters,
+    }),
+    [seeds, set, excluded, filters]
+  );
+
   const startOver = useCallback(() => {
     generation.current += 1;
     setSeeds([]);
@@ -409,7 +471,6 @@ export function useCurateState(): CurateState {
     setFilters(DEFAULT_FILTERS);
     setPreset('balanced');
     setSet([]);
-    setAlternates([]);
     setExcluded([]);
     setNotes({});
     setNarrative('');
@@ -435,7 +496,6 @@ export function useCurateState(): CurateState {
     preset,
     setPreset,
     set,
-    alternates,
     notes,
     narrative,
     title,
@@ -454,5 +514,6 @@ export function useCurateState(): CurateState {
     canSmooth,
     undo,
     startOver,
+    fixContext,
   };
 }

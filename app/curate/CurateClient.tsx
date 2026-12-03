@@ -57,7 +57,13 @@ export default function CurateClient({ displayName }: { displayName: string }) {
       />
       <BuildControls
         state={state}
-        shapeSlot={<ShapeLine filters={state.filters} onChange={state.setFilters} />}
+        shapeSlot={
+          <ShapeLine
+            filters={state.filters}
+            onChange={state.setFilters}
+            picksCount={state.seeds.length - state.pendingCount}
+          />
+        }
         showBuildButton={isDesktop}
         onAddTracks={isDesktop ? undefined : () => setPickerOpen(true)}
       />

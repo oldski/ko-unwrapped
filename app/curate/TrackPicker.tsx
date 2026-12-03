@@ -180,6 +180,7 @@ export default function TrackPicker({
         art={t.albumImageUrl}
         title={t.trackName}
         subtitle={`${t.artistNames.join(', ')}, ${t.plays} ${t.plays === 1 ? 'play' : 'plays'}`}
+        genres={t.genres}
         bpm={t.bpm}
         camelotKey={t.camelotKey}
         status={added ? 'added' : 'add'}
